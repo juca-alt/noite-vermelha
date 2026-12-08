@@ -1,0 +1,14 @@
+{
+  "_como_usar": "Falas do piloto. 'quem' é o nome do personagem no personagens.json (vlad ou aleksei). Pode trocar os textos à vontade; mantenha curtos, pro Gael ler.",
+
+  "abertura": [
+    { "quem": "vlad",    "texto": "Aleksei. Este telhado é meu." },
+    { "quem": "aleksei", "texto": "Então vem me tirar daqui, vampiro." },
+    { "quem": "vlad",    "texto": "Espera… Ouviu isso? São os capangas do Conde Edward!" }
+  ],
+
+  "final": [
+    { "quem": "aleksei", "texto": "Até que você luta bem, Vlad." },
+    { "quem": "vlad",    "texto": "Você também. Juntos, o Conde não tem chance." }
+  ]
+}

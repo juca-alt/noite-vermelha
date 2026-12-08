@@ -1,0 +1,63 @@
+{
+  "_como_usar": "Para trocar um boneco provisório pelo modelo definitivo: coloque o arquivo .glb em assets/personagens/_3d/ e escreva o caminho em 'glb'. Com 'glb' vazio (null), o jogo desenha o boneco provisório com as cores abaixo e, se houver 'ficha', veste a cabeça, o tronco e o casaco com a ficha aprovada (retângulos [x0, y0, x1, y1] em pixels, vista de frente e de costas). 'animacoes' liga cada estado do jogo ao nome do clipe dentro do .glb (nomes do Mixamo). 'retrato' é o rosto que aparece nos diálogos (imagem + recorte quadrado [x0, y0, x1, y1]).",
+
+  "vlad": {
+    "nome": "Vlad",
+    "glb": null,
+    "escala": 1,
+    "giroY": 0,
+    "capa": true,
+    "garras": true,
+    "orelhasPontudas": true,
+    "cores": {
+      "pele": "#b9bec9", "roupa": "#1b1c24", "calca": "#1b1c25", "bota": "#111116",
+      "cabelo": "#16161d", "detalhe": "#c4142a", "olhos": "#ff3b3b",
+      "capaFora": "#222230", "capaDentro": "#7a0d1c"
+    },
+    "retrato": { "imagem": "assets/personagens/vlad_recortado.png", "recorte": [143, 0, 303, 160] },
+    "ficha": {
+      "imagem": "assets/personagens/vlad_recortado.png",
+      "cabecaLargura": 0.27,
+      "bracoAbre": 0.3,
+      "frente": { "cabeca": [176, 2, 270, 104], "tronco": [146, 84, 298, 372], "saia": [84, 330, 362, 610], "perna": [228, 372, 326, 714] },
+      "costas": { "cabeca": [998, 2, 1092, 104], "tronco": [951, 84, 1139, 372], "saia": [893, 300, 1197, 615], "perna": [228, 372, 326, 714] }
+    },
+    "animacoes": { "parado": "idle", "andar": "walk", "correr": "run", "pular": "jump", "cair": "fall", "planar": "fall", "golpe": "punch", "apanhou": "hit", "nocaute": "death" }
+  },
+
+  "aleksei": {
+    "nome": "Aleksei",
+    "glb": null,
+    "escala": 1,
+    "giroY": 0,
+    "capa": false,
+    "orelhasPontudas": false,
+    "cores": {
+      "pele": "#8f949c", "roupa": "#1d1e24", "calca": "#2c3644", "bota": "#15151a",
+      "cabelo": "#e3c56a", "detalhe": "#8a8f9c", "olhos": "#9fd0ff"
+    },
+    "retrato": { "imagem": "assets/personagens/aleksei_recortado.png", "recorte": [58, 0, 228, 170] },
+    "ficha": {
+      "imagem": "assets/personagens/aleksei_recortado.png",
+      "cabecaLargura": 0.31,
+      "bracoAbre": 0.22,
+      "frente": { "cabeca": [89, 1, 198, 112], "tronco": [70, 102, 226, 398], "perna": [150, 395, 302, 722] },
+      "costas": { "cabeca": [900, 1, 1007, 112], "tronco": [868, 102, 1040, 398], "perna": [800, 395, 958, 722] }
+    },
+    "animacoes": { "parado": "idle", "andar": "walk", "correr": "run", "pular": "jump", "cair": "fall", "golpe": "punch", "apanhou": "hit", "nocaute": "death" }
+  },
+
+  "capanga": {
+    "nome": "Capanga do Conde",
+    "glb": null,
+    "escala": 1,
+    "giroY": 0,
+    "capa": false,
+    "orelhasPontudas": false,
+    "cores": {
+      "pele": "#9aa3ad", "roupa": "#3a2030", "calca": "#221826", "bota": "#0e0a10",
+      "cabelo": "#2a1a22", "detalhe": "#6b1024", "olhos": "#ffd23b"
+    },
+    "animacoes": { "parado": "idle", "andar": "walk", "correr": "run", "golpe": "punch", "apanhou": "hit", "nocaute": "death" }
+  }
+}

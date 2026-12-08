@@ -1,0 +1,1021 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Noite Vermelha — Torneio de Chefes</title>
+<style>
+  /* Livro de erros nº 1: sem zoom nem rolagem no toque */
+  html, body { margin:0; height:100%; background:#0b1020; overflow:hidden; touch-action:none;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+    font-family:-apple-system, "Helvetica Neue", Arial, sans-serif; color:#fff; }
+  canvas#jogo { position:fixed; inset:0; width:100%; height:100%; display:block; }
+
+  /* Botões redondos: direção à esquerda, ações à direita */
+  .botao { position:fixed; z-index:7; border-radius:50%; border:3px solid rgba(255,255,255,.55);
+    background:rgba(20,26,48,.55); color:#fff; font-weight:800; font-size:15px; letter-spacing:.3px;
+    display:none; align-items:center; justify-content:center; touch-action:none; }
+  body.jogando .botao { display:flex; }
+  .botao.apertado { transform:scale(.92); background:rgba(255,255,255,.3); }
+  #b-esq { width:88px; height:88px; left:calc(22px + env(safe-area-inset-left)); bottom:calc(30px + env(safe-area-inset-bottom)); font-size:34px; }
+  #b-dir { width:88px; height:88px; left:calc(126px + env(safe-area-inset-left)); bottom:calc(30px + env(safe-area-inset-bottom)); font-size:34px; }
+  #b-ataque { width:98px; height:98px; right:calc(24px + env(safe-area-inset-right)); bottom:calc(30px + env(safe-area-inset-bottom)); border-color:#ff5a5a; }
+  #b-especial { width:78px; height:78px; right:calc(34px + env(safe-area-inset-right)); bottom:calc(142px + env(safe-area-inset-bottom)); border-color:#ffb020; font-size:12px; }
+  #b-dimitri { width:78px; height:78px; right:calc(128px + env(safe-area-inset-right)); bottom:calc(116px + env(safe-area-inset-bottom)); border-color:#ff3b3b; font-size:12px; }
+  /* Especial e Dimitri: apagados enquanto a barra enche, acesos quando estão prontos */
+  #b-especial, #b-dimitri { opacity:.32; }
+  #b-especial.pronto { opacity:1; background:rgba(255,176,32,.38); box-shadow:0 0 22px #ffb020; }
+  #b-dimitri.pronto { opacity:1; background:rgba(255,59,59,.38); box-shadow:0 0 22px #ff3b3b; }
+  #b-pulo { width:82px; height:82px; right:calc(134px + env(safe-area-inset-right)); bottom:calc(20px + env(safe-area-inset-bottom)); border-color:#8fc1ff; }
+
+  /* Tela de escolha do herói */
+  #escolha { position:fixed; inset:0; z-index:20; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at 50% 30%, #26304f 0%, #0b1020 72%); text-align:center; }
+  #escolha h1 { margin:0; font-size:clamp(30px, 6.5vw, 60px); letter-spacing:4px; text-shadow:0 0 26px #d0142c; }
+  #escolha p { margin:8px 0 0; font-size:17px; color:#b9c3dd; }
+  #cartoes { display:flex; gap:clamp(16px, 5vw, 48px); margin-top:22px; }
+  .cartao { width:clamp(130px, 26vw, 230px); padding:12px 10px 14px; border-radius:20px; border:3px solid rgba(255,255,255,.4);
+    background:rgba(20,26,48,.7); touch-action:none; }
+  .cartao.apertado { border-color:#ff5a5a; transform:scale(.97); }
+  .cartao img { display:block; height:clamp(150px, 34vh, 300px); margin:0 auto; pointer-events:none; }
+  .cartao b { display:block; margin-top:8px; font-size:clamp(18px, 3vw, 26px); letter-spacing:2px; }
+  .cartao span { display:block; margin-top:2px; font-size:13px; color:#b9c3dd; }
+  #aviso { margin-top:18px; min-height:24px; font-size:18px; font-weight:700; }
+  #aviso.erro { color:#ff8a8a; }
+</style>
+</head>
+<body>
+<canvas id="jogo"></canvas>
+
+<div class="botao" id="b-esq">◀</div>
+<div class="botao" id="b-dir">▶</div>
+<div class="botao" id="b-ataque">ATAQUE</div>
+<div class="botao" id="b-pulo">PULO</div>
+<div class="botao" id="b-especial">ESPECIAL</div>
+<div class="botao" id="b-dimitri">DIMITRI</div>
+
+<div id="escolha">
+  <h1>NOITE VERMELHA</h1>
+  <p>Torneio de Chefes · criado pelo Gael</p>
+  <div id="cartoes">
+    <div class="cartao" data-heroi="vlad"><img src="../assets/poses/vlad/vlad_guarda.png" alt=""><b>VLAD</b><span>garras de fogo</span></div>
+    <div class="cartao" data-heroi="aleksei"><img src="../assets/poses/aleksei/aleksei_guarda.png" alt=""><b>ALEKSEI</b><span>modo fúria</span></div>
+  </div>
+  <div id="aviso">Escolha o seu herói</div>
+</div>
+
+<script>
+'use strict';
+// =====================================================================
+// Noite Vermelha — Torneio de Chefes (2D). As 3 lutas em sequência:
+// Lobisomem (telhado) → Conde Edward (castelo) → Edward vira a Forma Final.
+// Etapa 5: acabamento (câmera lenta, pausa de impacto, anéis, final com o Raio Vermelho) e medidor de FPS.
+// Medidas do mundo = pixels das pinturas de cenário (1376 × 768).
+// =====================================================================
+const MUNDO_L = 1376, MUNDO_A = 768;
+const CHAO = 496;            // altura do beiral de pedra onde eles pisam
+const GRAVIDADE = 2500, FORCA_PULO = 930;
+const NITIDEZ = 2;           // os bonecos são guardados a 2 px por unidade do mundo
+
+// ---------- Elenco: cada pose é um PNG aprovado em ../assets/poses/<pasta>/ ----------
+// altura = tamanho em pé, em unidades do mundo · olha = pra que lado o desenho original olha (1 = direita)
+// k = ajuste de tamanho da pose (algumas foram recortadas menores na folha)
+const ELENCO = {
+  vlad: {
+    nome: 'Vlad', pasta: 'vlad', altura: 250, olha: 1, vel: 330, vida: 6,
+    poses: { guarda: {}, andar1: {}, andar2: {}, garra: {}, apanhou: { k: 1.3 }, nocaute: { k: 1.25 }, planar: { k: 1.3 }, garras_fogo: { k: 1.3 } },
+    andar: ['andar1', 'andar2'], noAr: 'guarda', planar: 'planar',
+    golpe: { pose: 'garra', dur: 0.32, alcance: 165, dano: 1, cor: [255, 60, 50] },
+    // Especial: rajada de garras de fogo. 3 arranhões seguidos que entram até no meio do ataque do chefe ("fura")
+    especial: { tipo: 'rajada', nome: 'GARRAS DE FOGO', pose: 'garras_fogo', dur: 0.8, alcance: 215, dano: 1, golpes: 3, fura: true, avanco: 430, cor: [255, 110, 30] },
+  },
+  aleksei: {
+    nome: 'Aleksei', pasta: 'aleksei', altura: 250, olha: 1, vel: 330, vida: 6,
+    poses: { guarda: {}, andar1: {}, andar2: {}, soco: {}, apanhou: {}, nocaute: {}, furia: {} },
+    andar: ['andar1', 'andar2'], noAr: 'andar1', planar: null,
+    golpe: { pose: 'soco', dur: 0.3, alcance: 160, dano: 1, cor: [255, 240, 200] },
+    // Especial: Modo Fúria. Por alguns segundos fica mais rápido e o soco tira o dobro
+    especial: { tipo: 'furia', nome: 'MODO FÚRIA', pose: 'furia', dur: 0.55, tempo: 6, vel: 1.3 },
+    golpeFuria: { pose: 'soco', dur: 0.22, alcance: 170, dano: 2, cor: [255, 220, 60] },
+  },
+  dimitri: { // o gato ajudante: não é lutador, tem cabeça própria mais abaixo
+    nome: 'Dimitri', pasta: 'dimitri', altura: 100, base: 'parado', olha: 1, vel: 460,
+    poses: { parado: {}, correndo: {}, bote: {}, pulo: {}, poder: {} },
+    arranhao: { dano: 1, cadaQuanto: 7, cor: [255, 150, 40] },
+    raio: { dano: 3, dur: 1.15, enche: 15, cor: [255, 40, 40] }, // enche = segundos pra barra encher sozinha
+  },
+  // ----- Chefes. Cada golpe tem "aviso" (segundos de "!" antes) e, se quiser, "poseAviso".
+  // escolher(dist, ia) = que golpe ele decide dar (null = continua andando até o herói)
+  // revide() = o que ele faz depois de apanhar 3 seguidas
+  lobisomem: {
+    nome: 'Lobisomem', artigo: 'o', pasta: 'lobisomem', altura: 300, olha: -1, vel: 240, vida: 14,
+    poses: { guarda: {}, andar: {}, garrada: {}, bote: {}, uivo: {}, nocaute: {} },
+    andar: ['andar', 'guarda'], noAr: 'bote', planar: null,
+    golpe: { pose: 'garrada', dur: 0.45, alcance: 200, dano: 1, cor: [255, 240, 200], aviso: 0.6 },
+    // Bote: pula em cima do herói. salto = [velocidade pra frente, força pra cima]
+    bote: { pose: 'bote', dur: 1.2, alcance: 150, dano: 2, cor: [255, 240, 200], salto: [640, 620], continuo: true, aviso: 0.8, poseAviso: 'uivo' },
+    escolher(dist, ia) { return dist <= 205 ? this.golpe : (ia.t > 1.5 && dist > 300 && dist < 600 ? this.bote : null); },
+    revide(dist) { return dist < 260 ? this.golpe : this.bote; },
+    dica: 'Apareceu o ! vermelho? Saia de perto. Depois, bata!',
+  },
+  edward: {
+    nome: 'Conde Edward', artigo: 'o', pasta: 'edward', altura: 290, olha: -1, vel: 200, vida: 16,
+    poses: { guarda: {}, andar: {}, garra: {}, amuleto: {}, capa: {}, derrotado: {} },
+    andar: ['andar', 'guarda'], noAr: 'guarda', planar: null, poseCaido: 'derrotado',
+    golpe: { pose: 'garra', dur: 0.5, alcance: 235, dano: 1, cor: [255, 240, 200], aviso: 0.55, avanco: 330 },
+    // Amuleto: solta uma bola vermelha que vem pelo chão. O jeito de escapar é pular.
+    tiro: { tipo: 'tiro', pose: 'amuleto', dur: 0.5, dano: 1, cor: [255, 40, 60], aviso: 0.7, poseAviso: 'amuleto', vel: 560, raio: 30 },
+    // Capa: some e reaparece atrás do herói, já preparando a garra
+    sumir: { tipo: 'sumir', pose: 'capa', dur: 0.8 },
+    escolher(dist, ia) {
+      if (dist <= 235) return this.golpe;
+      if (ia.t > 1.1) return (ia.vez++ % 2 === 0 && dist > 300) ? this.tiro : this.sumir;
+      return null;
+    },
+    revide() { return this.sumir; },
+    dica: 'A bola vermelha vem pelo chão: pule por cima!',
+  },
+  forma_final: {
+    nome: 'Forma Final', artigo: 'a', pasta: 'forma_final', prefixo: 'ff', base: 'parado', altura: 340, olha: 1, vel: 170, vida: 20, corpo: 150,
+    poses: { parado: {}, voando: {}, mergulho: {}, grito: {}, derrotado: {} },
+    andar: ['parado'], noAr: 'voando', planar: null, poseCaido: 'derrotado', poseEntrada: 'grito', descanso: 1.2,
+    // Mergulho: sobe voando, marca um círculo vermelho no chão e cai em cima. Escapar = sair do círculo.
+    mergulho: { tipo: 'mergulho', pose: 'mergulho', dur: 0.35, alcance: 170, dano: 2, cor: [255, 120, 60], aviso: 1.0, poseAviso: 'voando', altura: 120 },
+    // Grito: onda vermelha pelo chão. Escapar = pular.
+    grito: { tipo: 'tiro', pose: 'grito', dur: 0.6, dano: 1, cor: [255, 60, 120], aviso: 0.75, poseAviso: 'grito', vel: 480, raio: 40 },
+    escolher(dist, ia) {
+      if (ia.t > 0.9 || (dist <= 220 && ia.t > 0.35)) return ia.vez++ % 2 === 0 ? this.mergulho : this.grito;
+      return null;
+    },
+    revide(dist, ia) { return ia.vez++ % 2 === 0 ? this.mergulho : this.grito; },
+    dica: 'Círculo vermelho no chão? Saia de cima! Onda vermelha? Pule!',
+  },
+};
+
+// Cenários: camadas do fundo pra frente; "anda" = quanto acompanha a câmera (1 = junto com o chão)
+const CENARIOS = {
+  telhado: [
+    { arq: '../assets/cenarios/fase1_ruas/camada1_ceu.png', anda: 0.04 },
+    { arq: '../assets/cenarios/fase2_telhados/camada2_cidade.png', anda: 0.25 },
+    { arq: '../assets/cenarios/fase2_telhados/camada3_torre.png', anda: 0.6 },
+    { arq: '../assets/cenarios/fase2_telhados/camada4_telhado.png', anda: 1, y: 384 }, // desce pra o beiral ficar na altura do chão
+  ],
+  castelo: [
+    { arq: '../assets/cenarios/fase4_castelo/camada1_parede.png', anda: 0.6 },
+    { arq: '../assets/cenarios/fase4_castelo/camada2_colunas.png', anda: 1 },
+    { arq: '../assets/cenarios/fase4_castelo/camada3_piso.png', anda: 1, y: 254 }, // o piso é a parte de baixo da pintura
+  ],
+};
+// As lutas do torneio, na ordem. emenda = começa na hora, sem tela de vitória (o Edward se transforma)
+const LUTAS = [
+  { chefe: 'lobisomem', cenario: 'telhado' },
+  { chefe: 'edward', cenario: 'castelo' },
+  { chefe: 'forma_final', cenario: 'castelo', emenda: true },
+];
+
+// ---------- Carregar imagens ----------
+function carregarImagem(caminho) {
+  return new Promise((ok, falhou) => {
+    const img = new Image();
+    img.onload = () => ok(img);
+    img.onerror = () => falhou(new Error('não achei ' + caminho));
+    img.src = caminho;
+  });
+}
+
+// Carrega as poses de um personagem e já guarda cada uma no tamanho de uso (economiza memória e tempo de desenho)
+async function carregarPersonagem(id) {
+  const cfg = ELENCO[id];
+  if (cfg.pronto) return;
+  const nomes = Object.keys(cfg.poses);
+  const imgs = await Promise.all(nomes.map((n) => carregarImagem(`../assets/poses/${cfg.pasta}/${cfg.prefixo ?? cfg.pasta}_${n}.png`)));
+  const pxPorUnidade = imgs[nomes.indexOf(cfg.base ?? 'guarda')].height / cfg.altura; // a pose "guarda" define o tamanho
+  nomes.forEach((n, i) => {
+    const pose = cfg.poses[n], img = imgs[i], k = (pose.k ?? 1) / pxPorUnidade;
+    pose.l = img.width * k; pose.a = img.height * k; // tamanho no mundo
+    const tela = document.createElement('canvas');
+    tela.width = Math.max(1, Math.round(pose.l * NITIDEZ)); tela.height = Math.max(1, Math.round(pose.a * NITIDEZ));
+    tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+    pose.tela = tela;
+  });
+  cfg.pronto = true;
+}
+
+// ---------- Lutador: serve pro herói e pros chefes ----------
+class Lutador {
+  constructor(id, x, lado) {
+    this.cfg = ELENCO[id];
+    this.x = x; this.y = CHAO; this.vx = 0; this.vy = 0;
+    this.lado = lado;          // 1 = olhando pra direita
+    this.noChao = true;
+    this.acao = null;          // { tipo: 'golpe' | 'apanhou', t, dur, bateu }
+    this.relogio = 0;          // pro passo da caminhada e pra respiração
+    this.andando = false;
+    this.planando = false;
+    this.clarao = 0;           // pisca branco quando apanha
+    this.pose = 'guarda';
+    this.vida = this.cfg.vida;
+    this.invencivel = 0;       // segundos sem poder apanhar de novo (pisca)
+    this.caido = false;        // nocauteado
+    this.poseExtra = null;     // pose pedida de fora (o aviso do chefe)
+    this.treme = 0;            // tremidinha do aviso
+    this.furia = 0;            // segundos de Modo Fúria que ainda restam
+    this.alfa = 1;             // transparência (o Edward some na capa)
+    this.semGravidade = false; // voando (a Forma Final no mergulho)
+    this.golpeQueAcertou = null;
+  }
+
+  bater(golpe) {
+    if (this.acao || this.caido) return;
+    golpe ??= this.furia > 0 && this.cfg.golpeFuria ? this.cfg.golpeFuria : this.cfg.golpe;
+    this.acao = { tipo: 'golpe', t: 0, dur: golpe.dur, bateu: false, golpe, dados: 0 };
+    if (golpe.salto) { this.vx = this.lado * golpe.salto[0]; this.vy = -golpe.salto[1]; this.noChao = false; }
+    else this.vx = this.lado * (golpe.avanco ?? 260); // passinho pra frente no golpe
+  }
+
+  // Especial do herói. Devolve true se usou.
+  usarEspecial() {
+    const e = this.cfg.especial;
+    if (!e || this.acao || this.caido) return false;
+    if (e.tipo === 'rajada') this.bater(e);
+    else if (e.tipo === 'furia') {
+      this.acao = { tipo: 'pose', pose: e.pose, t: 0, dur: e.dur }; // para um instante pra "acender"
+      this.furia = e.tempo + e.dur; this.invencivel = Math.max(this.invencivel, e.dur + 0.3);
+    }
+    return true;
+  }
+
+  levarGolpe(lado, forca) {
+    this.clarao = 0.14;
+    this.vx = lado * forca;
+    // Troca o estado na hora (livro de erros nº 12)
+    this.acao = { tipo: 'apanhou', t: 0, dur: 0.28 };
+  }
+
+  // quer = { dir: -1..1, pular: apertou agora, segurandoPulo, bater: apertou agora }
+  atualizar(dt, quer, alvo) {
+    this.relogio += dt;
+    this.clarao = Math.max(0, this.clarao - dt);
+    this.invencivel = Math.max(0, this.invencivel - dt);
+    if (this.caido) { quer = QUER_NADA; if (this.acao?.tipo === 'golpe') this.acao = null; }
+    this.furia = Math.max(0, this.furia - dt);
+    const travado = this.acao?.tipo === 'apanhou' || this.acao?.tipo === 'pose';
+
+    if (!travado && quer.bater) this.bater();
+
+    // Andar (no meio do golpe quase não anda)
+    this.andando = !travado && !this.acao && quer.dir !== 0;
+    if (this.andando) { this.vx = quer.dir * this.cfg.vel * (this.furia > 0 ? this.cfg.especial.vel : 1); this.lado = quer.dir > 0 ? 1 : -1; }
+    else if (!(this.acao?.golpe?.salto && !this.noChao)) this.vx *= Math.pow(0.0008, dt); // freia (dt: livro de erros nº 4); no meio do bote não
+
+    // Pulo, e planar segurando o pulo na descida (só quem tem capa)
+    if (!travado && quer.pular && this.noChao) { this.vy = -FORCA_PULO; this.noChao = false; }
+    this.planando = !this.noChao && !!this.cfg.planar && quer.segurandoPulo && this.vy > 0 && !this.acao;
+    this.x = Math.max(70, Math.min(MUNDO_L - 70, this.x + this.vx * dt));
+    if (!this.semGravidade) {
+      this.vy += GRAVIDADE * dt;
+      if (this.planando && this.vy > 150) this.vy = 150;
+      this.y += this.vy * dt;
+      if (this.y >= CHAO) { this.y = CHAO; this.vy = 0; this.noChao = true; }
+    }
+
+    // Golpe / cambaleio em andamento
+    let acertou = null;
+    if (this.acao) {
+      const a = this.acao;
+      a.t += dt;
+      if (a.tipo === 'golpe' && !a.bateu) {
+        const g = a.golpe, d = (alvo.x - this.x) * this.lado;
+        const perto = d > -30 && d < g.alcance + (alvo.cfg.corpo ?? 105) - 105 && Math.abs(alvo.y - this.y) < 170;
+        if (g.continuo) { // bote: vale durante o voo todo, até pegar
+          if (a.t >= 0.12 && perto) { a.bateu = true; acertou = alvo; }
+        } else if (g.golpes) { // rajada: vários arranhões espalhados pelo golpe
+          if (a.t >= a.dur * (0.22 + 0.5 * a.dados / (g.golpes - 1))) {
+            if (++a.dados >= g.golpes) a.bateu = true;
+            if (perto) acertou = alvo;
+          }
+        } else if (a.t >= a.dur * 0.4) { a.bateu = true; if (perto) acertou = alvo; }
+      }
+      if (acertou) this.golpeQueAcertou = a.golpe;
+      if (a.t >= a.dur || (a.golpe?.salto && this.noChao && a.t > 0.15)) this.acao = null;
+    }
+
+    // Pose: sempre uma pose que existe (livro de erros nº 12)
+    const c = this.cfg;
+    let pose = c.base ?? 'guarda';
+    if (this.caido) pose = c.poseCaido ?? 'nocaute';
+    else if (this.acao?.tipo === 'golpe') pose = this.acao.golpe.pose;
+    else if (this.acao?.tipo === 'pose') pose = this.acao.pose;
+    else if (this.poseExtra) pose = this.poseExtra;
+    else if (this.acao?.tipo === 'apanhou') pose = c.poses.apanhou ? 'apanhou' : 'guarda';
+    else if (!this.noChao) pose = this.planando ? c.planar : c.noAr;
+    else if (this.andando) pose = c.andar[Math.floor(this.relogio / 0.17) % c.andar.length];
+    this.pose = c.poses[pose] ? pose : (c.base ?? 'guarda');
+    return acertou;
+  }
+
+  desenhar(ctx) {
+    const c = this.cfg, pose = c.poses[this.pose];
+    // Sombra no chão (encolhe quando ele sobe)
+    const alturaDoPulo = CHAO - this.y, s = Math.max(0.45, 1 - alturaDoPulo / 500);
+    ctx.fillStyle = `rgba(0,0,0,${0.38 * this.alfa})`;
+    ctx.beginPath(); ctx.ellipse(this.x, CHAO + 4, c.altura * 0.26 * s, 11 * s, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Animação por código: respira parado, balança andando, estica no golpe
+    let ex = 1, ey = 1, sobe = 0, gira = 0;
+    if (this.acao?.tipo === 'golpe') { const p = this.acao.t / this.acao.dur; ex = 1 + Math.sin(p * Math.PI) * 0.07; }
+    else if (this.acao?.tipo === 'apanhou') gira = -0.1 * this.lado;
+    else if (this.andando && this.noChao) sobe = Math.abs(Math.sin(this.relogio * 18.5)) * 5;
+    else if (this.noChao) ey = 1 + Math.sin(this.relogio * 2.6) * 0.012;
+
+    if (this.caido) { ex = ey = 1; sobe = gira = 0; }
+    const treme = this.treme > 0 ? Math.sin(this.relogio * 70) * 4 : 0;
+    ctx.save();
+    ctx.globalAlpha = this.alfa;
+    if (this.invencivel > 0 && !this.caido && Math.floor(this.relogio * 14) % 2) ctx.globalAlpha = 0.65; // pisca enquanto não pode apanhar
+    if (this.furia > 0 && !this.caido) aura(ctx, this.x, this.y - c.altura * 0.5, c.altura * 0.62, 255, 210, 40, 0.5 + Math.sin(this.relogio * 16) * 0.12);
+    ctx.translate(this.x + treme, this.y - sobe);
+    ctx.rotate(gira);
+    ctx.scale(this.lado * c.olha * ex, ey);
+    ctx.drawImage(pose.tela, -pose.l / 2, -pose.a, pose.l, pose.a);
+    if (this.clarao > 0) { // pisca claro ao apanhar
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = Math.min(1, this.clarao * 6) * this.alfa;
+      ctx.drawImage(pose.tela, -pose.l / 2, -pose.a, pose.l, pose.a);
+    }
+    ctx.restore();
+  }
+}
+
+// Aura: brilho redondo feito no código (a bíblia pede aura e brilho no código, não na imagem)
+function aura(ctx, x, y, raio, r, g, b, forca) {
+  const grad = ctx.createRadialGradient(x, y, raio * 0.15, x, y, raio);
+  grad.addColorStop(0, `rgba(${r},${g},${b},${forca})`); grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  const antes = ctx.globalCompositeOperation;
+  ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.arc(x, y, raio, 0, Math.PI * 2); ctx.fill();
+  ctx.globalCompositeOperation = antes;
+}
+
+// ---------- Dimitri, o gato ajudante ----------
+// seguir (anda atrás do herói) → bote (pula na cabeça do chefe e arranha, sozinho) → volta
+// raio = Raio Vermelho, quando o jogador aperta o botão com a barra cheia
+const gato = { x: 330, y: CHAO, lado: 1, estado: 'seguir', t: 0, pose: 'parado', espera: 0, x0: 0, y0: 0, relogio: 0, acertou: false };
+function atualizarGato(dt) {
+  const g = gato, cfg = ELENCO.dimitri, h = jogo.heroi, c = jogo.chefe, ia = jogo.ia;
+  g.relogio += dt; g.t += dt;
+  const cabecaY = c.y - c.cfg.altura * 0.86;
+  if (g.estado === 'seguir') {
+    const alvoX = Math.max(60, Math.min(MUNDO_L - 60, h.x - h.lado * 125)), falta = alvoX - g.x;
+    if (Math.abs(falta) > 34) { g.lado = falta > 0 ? 1 : -1; g.x += g.lado * Math.min(Math.abs(falta), cfg.vel * dt); g.pose = 'correndo'; }
+    else { g.pose = 'parado'; g.lado = c.x > g.x ? 1 : -1; }
+    g.y = CHAO;
+    g.espera += dt;
+    const chefeLivre = ia.estado === 'chegar' || ia.estado === 'descanso' || ia.estado === 'recuar';
+    if (!jogo.fim && g.espera >= cfg.arranhao.cadaQuanto && chefeLivre && c.noChao && Math.abs(c.x - g.x) < 620) {
+      g.estado = 'bote'; g.t = 0; g.x0 = g.x; g.espera = 0; g.lado = c.x > g.x ? 1 : -1;
+    }
+  } else if (g.estado === 'bote') { // voa até a cabeça do chefe
+    const p = Math.min(1, g.t / 0.45);
+    g.x = g.x0 + (c.x - g.x0) * p; g.y = CHAO + (cabecaY - CHAO) * p - Math.sin(p * Math.PI) * 70; g.pose = 'bote';
+    if (p >= 1) {
+      ferirChefe(cfg.arranhao.dano, g.lado, 120, 'leve', cfg.arranhao.cor, c.x, cabecaY + 30);
+      g.estado = 'volta'; g.t = 0; g.x0 = g.x; g.y0 = g.y; g.lado = -g.lado;
+    }
+  } else if (g.estado === 'volta') { // pula de volta pro chão, pro lado de onde veio
+    const p = Math.min(1, g.t / 0.5), alvoX = Math.max(60, Math.min(MUNDO_L - 60, g.x0 + g.lado * 230));
+    g.x = g.x0 + (alvoX - g.x0) * p; g.y = g.y0 + (CHAO - g.y0) * p - Math.sin(p * Math.PI) * 60; g.pose = 'pulo';
+    if (p >= 1) { g.estado = 'seguir'; g.y = CHAO; }
+  } else if (g.estado === 'raio') {
+    g.y = CHAO; g.pose = 'poder'; g.lado = c.x > g.x ? 1 : -1;
+    const r = cfg.raio, peitoY = c.y - c.cfg.altura * 0.55, dur = durDoRaio();
+    if (g.t >= 0.3 && g.t < dur - 0.15) { // raio aceso: muita faísca no chefe
+      soltarFaiscas(c.x, peitoY, r.cor, g.final ? 5 : 3);
+      jogo.tremor = Math.max(jogo.tremor, g.final ? 10 : 6);
+      if (!g.acertou && (!g.final || g.t >= 1.3)) { // no final, o raio queima um tempo antes de derrubar
+        g.acertou = true;
+        if (g.final) derrubarChefe(g.lado); else ferirChefe(r.dano, g.lado, 380, true, r.cor, c.x, peitoY, 26);
+      }
+    }
+    if (g.t >= dur) { g.estado = 'seguir'; g.final = false; }
+  }
+}
+// O raio do final é mais comprido (e mais grosso) que o normal
+function durDoRaio() { return gato.final ? 2.0 : ELENCO.dimitri.raio.dur; }
+function soltarRaio() {
+  if (jogo.fim || jogo.raio < 1 || gato.estado !== 'seguir') return;
+  jogo.raio = 0; gato.estado = 'raio'; gato.t = 0; gato.acertou = false;
+}
+function desenharGato(ctx) {
+  const g = gato, cfg = ELENCO.dimitri, pose = cfg.poses[g.pose] ?? cfg.poses.parado, c = jogo.chefe;
+  if (g.estado === 'raio') aura(ctx, g.x, g.y - 50, 120, 255, 30, 30, 0.75);
+  else if (jogo.raio >= 1) aura(ctx, g.x, g.y - 45, 80, 255, 30, 30, 0.35 + Math.sin(g.relogio * 6) * 0.12); // barra cheia: ele fica aceso
+  ctx.fillStyle = 'rgba(0,0,0,.34)';
+  ctx.beginPath(); ctx.ellipse(g.x, CHAO + 4, 40, 8, 0, 0, Math.PI * 2); ctx.fill();
+  const sobe = g.pose === 'correndo' ? Math.abs(Math.sin(g.relogio * 20)) * 6 : 0;
+  ctx.save();
+  ctx.translate(g.x, g.y - sobe); ctx.scale(g.lado * cfg.olha, 1);
+  ctx.drawImage(pose.tela, -pose.l / 2, -pose.a, pose.l, pose.a);
+  ctx.restore();
+  // O Raio Vermelho: faixa grossa vermelha com miolo branco, tremendo
+  const r = cfg.raio;
+  if (g.estado === 'raio' && g.t >= 0.3 && g.t < durDoRaio() - 0.15) {
+    const grosso = g.final ? 1.8 : 1;
+    const x0 = g.x + g.lado * 40, y0 = g.y - 62, x1 = c.x, y1 = c.y - c.cfg.altura * 0.55 + Math.sin(g.relogio * 60) * 6;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+    for (const [larg, cor] of [[46, 'rgba(255,20,20,.25)'], [24, 'rgba(255,40,40,.7)'], [8, 'rgba(255,235,225,.95)']]) {
+      ctx.strokeStyle = cor; ctx.lineWidth = larg * grosso + Math.sin(g.relogio * 45) * 3;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    }
+    ctx.restore();
+    aura(ctx, x1, y1, 110 * grosso, 255, 60, 40, 0.8);
+  }
+}
+
+// Enquanto o chefe avisa, ataca ou some, golpe comum não entra
+const ESTADOS_BLINDADOS = ['aviso', 'ataque', 'sumir'];
+// Todo dano no chefe passa por aqui. fura = entra até no meio do aviso/ataque e cancela o golpe dele.
+// fura 'leve' (arranhão do gato) = tira vida mesmo no meio do ataque, mas não atrapalha o chefe.
+function ferirChefe(dano, lado, forca, fura, cor, x, y, faiscas = 14) {
+  const c = jogo.chefe, ia = jogo.ia;
+  if (c.caido || ia.estado === 'entrada' || ia.estado === 'tonto') return false; // caído, se transformando ou tonto: nada entra
+  const blindado = ESTADOS_BLINDADOS.includes(ia.estado);
+  if (blindado && !fura) { soltarFaiscas(x, y, [170, 180, 200], 6); return false; }
+  const cancela = blindado && fura !== 'leve';
+  if (cancela) { ia.estado = 'descanso'; ia.t = 0; ia.seguidas = 0; c.semGravidade = false; c.alfa = 1; }
+  c.vida -= dano;
+  if (blindado && !cancela) c.clarao = 0.14; else c.levarGolpe(lado, forca);
+  soltarFaiscas(x, y, cor, faiscas); soltarAnel(x, y, cor);
+  jogo.tremor = Math.max(jogo.tremor, 7); jogo.pausa = 0.05;
+  if (c.vida <= 0) {
+    c.vida = 0; c.semGravidade = false; c.alfa = 1;
+    for (const t of TIROS) t.vivo = false;
+    if (!LUTAS[jogo.luta + 1]) { // último chefe: fica tonto e quem dá o golpe final é o Dimitri, com o Raio Vermelho
+      jogo.final = { t: 0, soltou: false }; ia.estado = 'tonto'; ia.t = 0; jogo.lento = 0.5;
+    } else derrubarChefe(lado);
+  }
+  return true;
+}
+
+// O chefe cai de vez: câmera lenta, clarão e (se não for transformação) vitória
+function derrubarChefe(lado) {
+  const c = jogo.chefe;
+  c.vida = 0; c.caido = true; c.semGravidade = false; c.alfa = 1; c.vx = lado * 420;
+  jogo.tremor = 18; jogo.lento = 0.7; jogo.claraoTela = 0.6;
+  soltarFaiscas(c.x, c.y - c.cfg.altura * 0.5, [255, 230, 200], 30);
+  if (LUTAS[jogo.luta + 1]?.emenda) { jogo.transforma = 0; jogo.recado = 'Ele está se transformando…'; jogo.recadoT = -0.6; }
+  else { jogo.fim = 'vitoria'; jogo.fimT = 0; }
+}
+
+// Todo dano no herói passa por aqui
+function ferirHeroi(dano, lado, cor) {
+  const h = jogo.heroi;
+  if (h.invencivel > 0 || h.caido || jogo.fim) return;
+  h.vida -= dano;
+  h.levarGolpe(lado, 520); h.invencivel = 1.0;
+  soltarFaiscas(h.x, h.y - h.cfg.altura * 0.6, cor, 16); soltarAnel(h.x, h.y - h.cfg.altura * 0.6, cor);
+  jogo.tremor = 13; jogo.pausa = 0.07;
+  if (h.vida <= 0) { h.vida = 0; h.caido = true; jogo.fim = 'derrota'; jogo.fimT = 0; }
+}
+
+// Tiros dos chefes (bola do amuleto, onda do grito): vêm pelo chão, o herói escapa pulando
+const TIROS = Array.from({ length: 4 }, () => ({ vivo: false }));
+function soltarTiro(x, vx, golpe) {
+  const t = TIROS.find((t) => !t.vivo) ?? TIROS[0];
+  t.vivo = true; t.x = x; t.vx = vx; t.golpe = golpe;
+}
+
+// ---------- Faíscas (piscina fixa, sem criar objeto no meio da luta) ----------
+const FAISCAS = Array.from({ length: 150 }, () => ({ vida: 0 }));
+let proximaFaisca = 0;
+function soltarFaiscas(x, y, cor, quantas) {
+  for (let i = 0; i < quantas; i++) {
+    const f = FAISCAS[proximaFaisca]; proximaFaisca = (proximaFaisca + 1) % FAISCAS.length;
+    const ang = Math.random() * Math.PI * 2, v = 160 + Math.random() * 420;
+    f.x = x; f.y = y; f.vx = Math.cos(ang) * v; f.vy = Math.sin(ang) * v - 160;
+    f.vida = f.total = 0.22 + Math.random() * 0.25; f.cor = cor;
+  }
+}
+
+// Anel de impacto: um círculo que abre e some no lugar do golpe
+const ANEIS = Array.from({ length: 8 }, () => ({ vida: 0 }));
+let proximoAnel = 0;
+function soltarAnel(x, y, cor) {
+  const a = ANEIS[proximoAnel]; proximoAnel = (proximoAnel + 1) % ANEIS.length;
+  a.x = x; a.y = y; a.cor = cor; a.vida = 0.22;
+}
+
+// ---------- Estado do jogo ----------
+const tela = document.getElementById('jogo'), ctx = tela.getContext('2d');
+const jogo = {
+  rodando: false, heroi: null, chefe: null, camadas: [],
+  camX: 0, tremor: 0, idHeroi: null, tempo: 0,
+  fim: null, fimT: 0,          // 'vitoria' | 'derrota' e há quanto tempo acabou
+  especial: 0, raio: 0,        // barras de 0 a 1: especial do herói e Raio Vermelho do Dimitri
+  recado: '', recadoT: 9,      // nome do especial que aparece na tela
+  luta: 0, cenarios: {},       // qual luta do torneio (0, 1, 2) e as pinturas já carregadas
+  transforma: null,            // segundos desde que o Edward caiu (null = não está se transformando)
+  claraoTela: 0,               // clarão branco na tela inteira
+  lento: 0, pausa: 0,          // segundos de câmera lenta e de pausa de impacto que ainda restam
+  final: null,                 // { t, soltou }: o último chefe está tonto, esperando o Raio Vermelho do Dimitri
+  dprMax: 2, fps: 60, fpsMostrar: false, nitidezReduzida: false,
+  ia: { estado: 'chegar', t: 0, golpe: null, seguidas: 0, vez: 0, alvoX: 0, x0: 0, y0: 0, trocou: false, pegou: false },
+  vista: { l: 1024, a: 768, topo: 0, escala: 1 },
+};
+const toque = { esq: false, dir: false, pulo: false, puloApertou: false, ataqueApertou: false, especialApertou: false, dimitriApertou: false };
+const GOLPES_PRO_ESPECIAL = 6; // golpes acertados pra encher a barra do especial
+const teclas = {};
+
+function ajustarTela() {
+  const dpr = Math.min(devicePixelRatio || 1, jogo.dprMax);
+  tela.width = Math.round(innerWidth * dpr); tela.height = Math.round(innerHeight * dpr);
+  // A vista mostra a altura toda da pintura; em tela muito larga, corta em cima e embaixo sem tirar o chão do lugar
+  const v = jogo.vista, proporcao = innerWidth / innerHeight;
+  v.a = Math.min(MUNDO_A, MUNDO_L / proporcao);
+  v.l = v.a * proporcao;
+  v.topo = Math.max(0, Math.min(MUNDO_A - v.a, CHAO - v.a * 0.68));
+  v.escala = tela.height / v.a;
+}
+addEventListener('resize', ajustarTela);
+addEventListener('orientationchange', () => setTimeout(ajustarTela, 250));
+ajustarTela();
+
+// ---------- Cabeça dos chefes (a mesma pra todos; cada um escolhe os golpes no ELENCO) ----------
+// entrada → chegar → aviso ("!" em cima dele) → ataque → descanso (hora de bater nele) → chegar…
+// Devolve o que ele "quer" fazer, no mesmo formato dos botões do herói.
+const QUER_CHEFE = { dir: 0, pular: false, segurandoPulo: false, bater: false };
+function pensarChefe(dt, c, h) {
+  const ia = jogo.ia, q = QUER_CHEFE, cfg = c.cfg;
+  q.dir = 0; c.poseExtra = null; c.treme = 0;
+  if (c.caido || jogo.fim) return q;
+  if (c.acao?.tipo === 'apanhou') return q; // cambaleando: o relógio dele espera
+
+  const dist = Math.abs(h.x - c.x), praLa = h.x < c.x ? -1 : 1;
+  const avisar = (golpe) => { ia.estado = 'aviso'; ia.t = 0; ia.golpe = golpe; ia.seguidas = 0; ia.alvoX = h.x; };
+  const decidir = (golpe) => { if (golpe.tipo === 'sumir') { ia.estado = 'sumir'; ia.t = 0; ia.golpe = golpe; ia.seguidas = 0; ia.trocou = false; } else avisar(golpe); };
+  ia.t += dt;
+
+  if (ia.estado === 'tonto') { c.treme = 1; if (Math.floor(ia.t * 8) % 2) c.clarao = 0.08; return q; } // esperando o golpe final
+  if (ia.estado === 'entrada') { // acabou de se transformar: grita e a tela treme
+    c.poseExtra = cfg.poseEntrada; c.treme = 1; jogo.tremor = Math.max(jogo.tremor, 5);
+    if (ia.t >= 1.4) { ia.estado = 'chegar'; ia.t = 0; }
+    return q;
+  }
+
+  // Apanhou 3 seguidas: fica bravo e já revida (não dá pra bater sem parar)
+  if (ia.seguidas >= 3 && !ESTADOS_BLINDADOS.includes(ia.estado)) decidir(cfg.revide(dist, ia));
+
+  if (ia.estado === 'chegar') {
+    const golpe = cfg.escolher(dist, ia);
+    if (golpe) decidir(golpe); else q.dir = praLa;
+  } else if (ia.estado === 'aviso') {
+    const g = ia.golpe;
+    if (g.poseAviso) c.poseExtra = g.poseAviso;
+    c.treme = 1;
+    if (g.tipo === 'mergulho') { // sobe voando enquanto avisa
+      c.semGravidade = true; c.noChao = false; c.vy = 0;
+      c.y += (CHAO - g.altura - c.y) * (1 - Math.exp(-6 * dt));
+    }
+    if (ia.t >= g.aviso) {
+      c.lado = praLa; ia.estado = 'ataque'; ia.t = 0;
+      if (g.tipo === 'tiro') { c.acao = { tipo: 'pose', pose: g.pose, t: 0, dur: g.dur }; soltarTiro(c.x + praLa * 70, praLa * g.vel, g); }
+      else if (g.tipo === 'mergulho') { ia.x0 = c.x; ia.y0 = c.y; }
+      else c.bater(g);
+    }
+  } else if (ia.estado === 'ataque') {
+    const g = ia.golpe;
+    if (g.tipo === 'mergulho') { // cai em cima do círculo marcado
+      const p = Math.min(1, ia.t / g.dur);
+      c.x = ia.x0 + (ia.alvoX - ia.x0) * p; c.y = ia.y0 + (CHAO - ia.y0) * p * p;
+      c.poseExtra = g.pose; c.lado = ia.alvoX < ia.x0 ? -1 : 1;
+      if (p >= 1) {
+        c.semGravidade = false; c.y = CHAO; c.noChao = true;
+        jogo.tremor = 15; soltarFaiscas(c.x, CHAO - 20, g.cor, 22);
+        if (Math.abs(h.x - c.x) < g.alcance && h.y > CHAO - 120) ia.pegou = true;
+        ia.estado = 'descanso'; ia.t = 0;
+      }
+    } else if (!c.acao) { ia.estado = 'descanso'; ia.t = 0; }
+  } else if (ia.estado === 'sumir') { // some na capa e reaparece atrás do herói
+    const g = ia.golpe, p = ia.t / g.dur;
+    c.poseExtra = g.pose;
+    c.alfa = Math.max(0, Math.min(1, p < 0.5 ? 1 - p * 2.4 : (p - 0.5) * 2.4));
+    if (p >= 0.5 && !ia.trocou) {
+      ia.trocou = true;
+      let x = h.x - h.lado * 250;                       // nas costas do herói…
+      if (x < 130 || x > MUNDO_L - 130) x = h.x + h.lado * 250; // …ou na frente, se atrás é parede
+      c.x = x; c.vx = 0;
+    }
+    if (p >= 1) { c.alfa = 1; avisar(cfg.golpe); }
+  } else if (ia.estado === 'descanso') {
+    if (ia.t >= (cfg.descanso ?? 1.0)) {
+      // Herói encostado na parede: o chefe dá espaço antes de voltar
+      const naParede = h.x < 300 || h.x > MUNDO_L - 300;
+      ia.estado = naParede && dist < 400 ? 'recuar' : 'chegar'; ia.t = 0;
+    }
+  } else if (ia.estado === 'recuar') {
+    if (dist >= 430 || ia.t > 1.2) { ia.estado = 'chegar'; ia.t = 0.8; }
+    else q.dir = -praLa;
+  }
+  return q;
+}
+
+// O Conde Edward caiu: clarão e ele vira a Forma Final, com a vida do herói cheia de novo
+function virarFormaFinal() {
+  const velho = jogo.chefe;
+  jogo.luta++;
+  jogo.chefe = new Lutador(LUTAS[jogo.luta].chefe, Math.max(240, Math.min(MUNDO_L - 240, velho.x)), velho.lado);
+  Object.assign(jogo.ia, { estado: 'entrada', t: 0, golpe: null, seguidas: 0, vez: 0, pegou: false });
+  jogo.transforma = null; jogo.claraoTela = 1; jogo.tremor = 18; jogo.tempo = 0;
+  jogo.heroi.vida = jogo.heroi.cfg.vida;
+  jogo.recado = 'FORMA FINAL!'; jogo.recadoT = -0.6;
+}
+
+// ---------- Um passo do jogo (só a conta; o desenho é separado: livro de erros nº 17) ----------
+const QUER_NADA = { dir: 0, pular: false, segurandoPulo: false, bater: false };
+function passo(dt) {
+  if (jogo.transforma != null && (jogo.transforma += dt) >= 1.6) virarFormaFinal();
+  jogo.claraoTela = Math.max(0, jogo.claraoTela - dt * 1.4);
+  // Final do torneio: assim que o Dimitri estiver no chão, ele solta o Raio Vermelho sozinho
+  if (jogo.final && !jogo.final.soltou && !jogo.fim) {
+    jogo.final.t += dt;
+    if (jogo.final.t >= 0.5 && gato.estado === 'seguir') {
+      jogo.final.soltou = true; jogo.raio = 0;
+      Object.assign(gato, { estado: 'raio', t: 0, acertou: false, final: true });
+      jogo.recado = 'RAIO VERMELHO!'; jogo.recadoT = 0;
+    }
+  }
+  for (const a of ANEIS) if (a.vida > 0) a.vida -= dt;
+  const h = jogo.heroi, c = jogo.chefe;
+  const dir = ((toque.dir || teclas.ArrowRight || teclas.KeyD) ? 1 : 0) - ((toque.esq || teclas.ArrowLeft || teclas.KeyA) ? 1 : 0);
+  const quer = { dir, pular: toque.puloApertou, segurandoPulo: toque.pulo, bater: toque.ataqueApertou };
+  toque.puloApertou = false; toque.ataqueApertou = false;
+
+  jogo.tempo += dt;
+  if (jogo.fim) jogo.fimT += dt;
+
+  // Herói bate no chefe
+  // Especial do herói e Raio Vermelho: só com a barra cheia
+  const querEspecial = toque.especialApertou, querRaio = toque.dimitriApertou;
+  toque.especialApertou = false; toque.dimitriApertou = false;
+  jogo.recadoT += dt;
+  if (!jogo.fim) {
+    jogo.raio = Math.min(1, jogo.raio + dt / ELENCO.dimitri.raio.enche);
+    if (querEspecial && jogo.especial >= 1 && h.acao?.tipo !== 'apanhou' && h.usarEspecial()) {
+      jogo.especial = 0; jogo.recado = h.cfg.especial.nome + '!'; jogo.recadoT = 0;
+    }
+    if (querRaio && jogo.raio >= 1 && gato.estado === 'seguir') { soltarRaio(); jogo.recado = 'RAIO VERMELHO!'; jogo.recadoT = 0; }
+  }
+
+  // Herói bate no chefe (no meio do aviso/ataque dele o golpe comum não entra)
+  const acertou = h.atualizar(dt, jogo.fim ? QUER_NADA : quer, c);
+  if (acertou && !c.caido) {
+    const g = h.golpeQueAcertou;
+    const entrou = ferirChefe(g.dano, h.lado, 260, !!g.fura, g.cor, c.x - h.lado * 40, c.y - c.cfg.altura * 0.6);
+    if (entrou && !g.fura) { // golpe comum que entrou enche o especial (em fúria não enche)
+      jogo.ia.seguidas++;
+      if (h.furia <= 0) jogo.especial = Math.min(1, jogo.especial + 1 / GOLPES_PRO_ESPECIAL);
+    }
+  }
+  atualizarGato(dt);
+
+  // Chefe pensa e bate no herói
+  const acertouHeroi = c.atualizar(dt, pensarChefe(dt, c, h), h);
+  if (!c.acao && !c.caido) c.lado = h.x < c.x ? -1 : 1; // fora do golpe, sempre de frente pro herói
+  if (jogo.transforma != null) c.treme = 1;
+  if (acertouHeroi) { const g = c.acao?.golpe ?? c.cfg.golpe; ferirHeroi(g.dano, c.lado, g.cor); }
+  if (jogo.ia.pegou) { jogo.ia.pegou = false; ferirHeroi(jogo.ia.golpe.dano, h.x < c.x ? -1 : 1, jogo.ia.golpe.cor); }
+
+  // Tiros pelo chão: pega o herói se ele não estiver no alto do pulo
+  for (const t of TIROS) {
+    if (!t.vivo) continue;
+    t.x += t.vx * dt;
+    if (t.x < -80 || t.x > MUNDO_L + 80) { t.vivo = false; continue; }
+    if (Math.abs(t.x - h.x) < t.golpe.raio + 22 && h.y > CHAO - 60 && h.invencivel <= 0 && !h.caido) {
+      ferirHeroi(t.golpe.dano, t.vx > 0 ? 1 : -1, t.golpe.cor); t.vivo = false;
+    }
+  }
+
+  // Um não atravessa o outro (o pulo do herói não chega a passar por cima do chefe)
+  const dx = h.x - c.x, junto = c.cfg.corpo ?? 105;
+  if (!c.caido && !h.caido && c.alfa > 0.5 && !c.semGravidade && Math.abs(dx) < junto && Math.abs(h.y - c.y) < c.cfg.altura * 0.6) {
+    const quero = c.x + (dx >= 0 ? junto : -junto);
+    h.x = Math.max(70, Math.min(MUNDO_L - 70, quero));
+    if (h.x !== quero) c.x = h.x - (dx >= 0 ? junto : -junto); // herói na parede: quem sai é o chefe
+  }
+
+  for (const f of FAISCAS) {
+    if (f.vida <= 0) continue;
+    f.vida -= dt; f.vy += 900 * dt; f.x += f.vx * dt; f.y += f.vy * dt;
+  }
+  jogo.tremor *= Math.pow(0.001, dt);
+
+  // Câmera: fica entre os dois, sem sair do cenário
+  const meio = (h.x + c.x) / 2, alvoCam = Math.max(0, Math.min(MUNDO_L - jogo.vista.l, meio - jogo.vista.l / 2));
+  jogo.camX += (alvoCam - jogo.camX) * (1 - Math.exp(-5 * dt));
+}
+
+function desenhar() {
+  const v = jogo.vista;
+  ctx.setTransform(v.escala, 0, 0, v.escala, 0, -v.topo * v.escala);
+  const t = jogo.tremor > 0.3 ? Math.sin(performance.now() * 0.09) * jogo.tremor : 0;
+
+  for (const cam of jogo.camadas) {
+    ctx.drawImage(cam.img, -jogo.camX * cam.anda + t * cam.anda, cam.y ?? 0);
+  }
+
+  ctx.save();
+  ctx.translate(-jogo.camX + t, 0);
+  // Quem está mais atrás na ação desenha primeiro; o herói fica por cima
+  // Círculo vermelho no chão: onde a Forma Final vai cair
+  if (jogo.ia.golpe?.tipo === 'mergulho' && (jogo.ia.estado === 'aviso' || jogo.ia.estado === 'ataque') && !jogo.fim) {
+    const g = jogo.ia.golpe, pulsa = 0.5 + Math.sin(jogo.tempo * 18) * 0.2;
+    ctx.fillStyle = `rgba(255,30,30,${pulsa * 0.55})`; ctx.strokeStyle = `rgba(255,255,255,${pulsa})`; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.ellipse(jogo.ia.alvoX, CHAO + 6, g.alcance, 26, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+  jogo.chefe.desenhar(ctx);
+  for (const t of TIROS) { // bola do amuleto / onda do grito
+    if (!t.vivo) continue;
+    const r = t.golpe.raio, cor = t.golpe.cor, y = CHAO - r - 28;
+    aura(ctx, t.x, y, r * 2.6, cor[0], cor[1], cor[2], 0.75);
+    ctx.fillStyle = 'rgba(255,235,230,.95)';
+    ctx.beginPath(); ctx.arc(t.x, y, r * 0.5 + Math.sin(jogo.tempo * 40) * 3, 0, Math.PI * 2); ctx.fill();
+  }
+  if (gato.estado === 'seguir') desenharGato(ctx); // no chão ele fica atrás do herói; pulando, na frente de todos
+  jogo.heroi.desenhar(ctx);
+  if (gato.estado !== 'seguir') desenharGato(ctx);
+  ctx.globalCompositeOperation = 'lighter';
+  for (const f of FAISCAS) {
+    if (f.vida <= 0) continue;
+    const k = f.vida / f.total;
+    ctx.fillStyle = `rgba(${f.cor[0]},${f.cor[1]},${f.cor[2]},${k})`;
+    ctx.beginPath(); ctx.arc(f.x, f.y, 3 + 5 * k, 0, Math.PI * 2); ctx.fill();
+  }
+  for (const a of ANEIS) { // anéis de impacto (ainda no modo "lighter")
+    if (a.vida <= 0) continue;
+    const k = a.vida / 0.22;
+    ctx.strokeStyle = `rgba(${a.cor[0]},${a.cor[1]},${a.cor[2]},${k})`; ctx.lineWidth = 3 + 9 * k;
+    ctx.beginPath(); ctx.arc(a.x, a.y, 24 + (1 - k) * 90, 0, Math.PI * 2); ctx.stroke();
+  }
+  // Aviso do ataque: "!" vermelho pulsando em cima do chefe
+  ctx.globalCompositeOperation = 'source-over';
+  if (jogo.ia.estado === 'aviso' && !jogo.fim) {
+    const c = jogo.chefe, pulsa = 1 + Math.sin(jogo.tempo * 24) * 0.12;
+    ctx.save();
+    ctx.translate(c.x, Math.max(v.topo + 150, c.y - c.cfg.altura - 46)); ctx.scale(pulsa, pulsa); // nunca sai por cima da tela
+    ctx.fillStyle = '#ff2a2a'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(0, 0, 36, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '900 52px -apple-system, Helvetica, Arial'; ctx.fillText('!', 0, 3);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // Por cima de tudo, em pixels da tela: barras de vida e recados
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const u = tela.height / 768, L = tela.width, fonte = '-apple-system, Helvetica, Arial';
+  const larg = Math.min(L * 0.36, 380 * u), topo = 34 * u, margem = 26 * u;
+  barraDeVida(margem, topo, larg, jogo.heroi, false, u);
+  barraDeVida(L - margem - larg, topo, larg, jogo.chefe, true, u);
+  barrinha(margem, topo + 36 * u, larg * 0.62, jogo.especial, 'ESPECIAL', '#ffb020', u);
+  barrinha(margem, topo + 62 * u, larg * 0.62, jogo.raio, 'DIMITRI', '#ff3b3b', u);
+  acenderBotoes();
+
+  if (jogo.claraoTela > 0) { ctx.fillStyle = `rgba(255,240,240,${Math.min(1, jogo.claraoTela)})`; ctx.fillRect(0, 0, L, tela.height); }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = '#fff';
+  ctx.shadowColor = '#000'; ctx.shadowBlur = 6 * u;
+  ctx.font = `800 ${Math.round(17 * u)}px ${fonte}`;
+  ctx.fillText(`LUTA ${jogo.luta + 1} DE ${LUTAS.length}`, L / 2, topo + 14 * u);
+  ctx.shadowColor = '#d0142c'; ctx.shadowBlur = 14 * u;
+  if (!jogo.fim && jogo.tempo < 5 && jogo.transforma == null) { // dica do começo de cada luta
+    ctx.globalAlpha = Math.min(1, 5 - jogo.tempo);
+    ctx.font = `800 ${Math.round(Math.min(24 * u, L / 30))}px ${fonte}`; // cabe também em tela estreita
+    ctx.fillText(jogo.chefe.cfg.dica, L / 2, 132 * u);
+    ctx.globalAlpha = 1;
+  }
+  if (!jogo.fim && jogo.recadoT < 1.1) { // nome do especial (ou do chefe), grande, por 1 segundo
+    ctx.globalAlpha = Math.max(0, Math.min(1, (1.1 - jogo.recadoT) * 3));
+    ctx.font = `900 ${Math.round(Math.min(54 * u, L / 14))}px ${fonte}`;
+    ctx.fillText(jogo.recado, L / 2, 222 * u);
+    ctx.globalAlpha = 1;
+  }
+  if (jogo.fim && jogo.fimT > 0.9) {
+    const venceu = jogo.fim === 'vitoria', proxima = LUTAS[jogo.luta + 1], campeao = venceu && !proxima;
+    const ch = jogo.chefe.cfg, artigo = ch.artigo === 'a' ? 'A' : 'O';
+    ctx.fillStyle = 'rgba(5,8,18,.5)'; ctx.shadowBlur = 0; ctx.fillRect(0, 0, L, tela.height);
+    ctx.fillStyle = '#fff'; ctx.shadowBlur = 22 * u; ctx.shadowColor = venceu ? '#ffb020' : '#d0142c';
+    ctx.font = `900 ${Math.round(Math.min(74 * u, L / (campeao ? 15 : 9)))}px ${fonte}`;
+    ctx.fillText(campeao ? 'VOCÊ VENCEU O TORNEIO!' : venceu ? 'VITÓRIA!' : 'DERROTA…', L / 2, 300 * u);
+    ctx.font = `700 ${Math.round(28 * u)}px ${fonte}`;
+    ctx.fillText(venceu ? `${jogo.heroi.cfg.nome} derrotou ${ch.artigo} ${ch.nome}!` : `${artigo} ${ch.nome} venceu desta vez.`, L / 2, 352 * u);
+    if (campeao) { // assinatura do final
+      ctx.font = `700 ${Math.round(24 * u)}px ${fonte}`; ctx.fillStyle = '#ffd98a';
+      ctx.fillText('O Raio Vermelho do Dimitri salvou a noite. Um jogo criado pelo Gael.', L / 2, 392 * u);
+      ctx.fillStyle = '#fff';
+    }
+    if (jogo.fimT > 1.6) {
+      ctx.globalAlpha = 0.65 + Math.sin(jogo.tempo * 4) * 0.35;
+      ctx.font = `800 ${Math.round(26 * u)}px ${fonte}`;
+      ctx.fillText(campeao ? 'Toque para jogar de novo' : venceu ? `Toque para a próxima luta: ${ELENCO[proxima.chefe].nome}` : 'Toque para tentar de novo', L / 2, (campeao ? 450 : 420) * u);
+      ctx.globalAlpha = 1;
+    }
+  }
+  ctx.shadowBlur = 0;
+  if (jogo.fpsMostrar) { // medidor escondido: toque triplo no canto de cima, à esquerda
+    ctx.globalAlpha = 1; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(L / 2 - 125 * u, tela.height - 44 * u, 250 * u, 34 * u); // embaixo, no meio: longe dos botões
+    ctx.fillStyle = jogo.fps >= 55 ? '#3ddc6a' : jogo.fps >= 40 ? '#ffd040' : '#ff5a5a';
+    ctx.font = `800 ${Math.round(20 * u)}px ${fonte}`;
+    ctx.fillText(`${Math.round(jogo.fps)} fps${jogo.nitidezReduzida ? ' · nitidez reduzida' : ''}`, L / 2 - 115 * u, tela.height - 20 * u);
+  }
+}
+
+// Barra fina que enche (especial e Dimitri). Cheia, pisca e escreve PRONTO.
+function barrinha(x, y, larg, quanto, nome, cor, u) {
+  const alt = 12 * u, cheia = quanto >= 1;
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 3 * u, y - 3 * u, larg + 6 * u, alt + 6 * u);
+  ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.fillRect(x, y, larg, alt);
+  ctx.globalAlpha = cheia ? 0.75 + Math.sin(jogo.tempo * 9) * 0.25 : 1;
+  ctx.fillStyle = cor; ctx.fillRect(x, y, larg * Math.min(1, quanto), alt);
+  ctx.globalAlpha = 1;
+  ctx.font = `800 ${Math.round(14 * u)}px -apple-system, Helvetica, Arial`;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.shadowColor = '#000'; ctx.shadowBlur = 5 * u;
+  ctx.fillText(cheia ? nome + ' PRONTO!' : nome, x + larg + 10 * u, y + alt / 2);
+  ctx.shadowBlur = 0;
+}
+
+// Acende os botões de especial e do Dimitri só quando o estado muda (não mexe na página a cada quadro)
+const bEspecial = document.getElementById('b-especial'), bDimitri = document.getElementById('b-dimitri');
+let especialAceso = false, dimitriAceso = false;
+function acenderBotoes() {
+  const e = jogo.especial >= 1 && !jogo.fim, d = jogo.raio >= 1 && !jogo.fim;
+  if (e !== especialAceso) { especialAceso = e; bEspecial.classList.toggle('pronto', e); }
+  if (d !== dimitriAceso) { dimitriAceso = d; bDimitri.classList.toggle('pronto', d); }
+}
+
+// Barra de vida em pedaços (um pedaço por ponto de vida). A do chefe enche da direita pra esquerda.
+function barraDeVida(x, y, larg, quem, espelhada, u) {
+  const total = quem.cfg.vida, alt = 22 * u, vao = 3 * u, pedaco = (larg - vao * (total - 1)) / total;
+  ctx.font = `800 ${Math.round(20 * u)}px -apple-system, Helvetica, Arial`;
+  ctx.textBaseline = 'alphabetic'; ctx.textAlign = espelhada ? 'right' : 'left';
+  ctx.fillStyle = '#fff'; ctx.shadowColor = '#000'; ctx.shadowBlur = 6 * u;
+  ctx.fillText(quem.cfg.nome.toUpperCase(), espelhada ? x + larg : x, y - 7 * u);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(x - 4 * u, y - 4 * u, larg + 8 * u, alt + 8 * u);
+  for (let i = 0; i < total; i++) {
+    const px = espelhada ? x + larg - (i + 1) * pedaco - i * vao : x + i * (pedaco + vao);
+    ctx.fillStyle = i < quem.vida ? (espelhada ? '#e0263c' : '#3ddc6a') : 'rgba(255,255,255,.14)';
+    ctx.fillRect(px, y, pedaco, alt);
+  }
+}
+
+// Um quadro de jogo com os efeitos de tempo: pausa de impacto (congela um instante) e câmera lenta
+function avancar(dt) {
+  if (jogo.pausa > 0) { jogo.pausa -= dt; return; }
+  if (jogo.lento > 0) { jogo.lento -= dt; dt *= 0.25; }
+  passo(dt);
+}
+
+let ultimo = 0, fpsSoma = 0, fpsQuadros = 0, fpsRuim = 0;
+function quadro(agora) {
+  requestAnimationFrame(quadro);
+  const real = (agora - ultimo) / 1000;
+  const dt = Math.min(real, 0.05); // aba que ficou parada não vira um salto gigante
+  ultimo = agora;
+  if (!jogo.rodando || jogo.congelado) return;
+  avancar(dt);
+  desenhar();
+  // Medidor: média a cada meio segundo. Abaixo de 40 fps por 3 s seguidos, baixa a nitidez da tela (uma vez só).
+  if (real < 0.5) { fpsSoma += real; fpsQuadros++; }
+  if (fpsSoma >= 0.5) {
+    jogo.fps = fpsQuadros / fpsSoma; fpsSoma = 0; fpsQuadros = 0;
+    fpsRuim = jogo.fps < 40 ? fpsRuim + 1 : 0;
+    if (fpsRuim >= 6 && jogo.dprMax > 1) { jogo.dprMax = 1; jogo.nitidezReduzida = true; fpsRuim = 0; ajustarTela(); }
+  }
+}
+
+// ---------- Controles ----------
+function ligarBotao(id, aoApertar, aoSoltar) {
+  const el = document.getElementById(id);
+  const soltar = (e) => { e.preventDefault(); el.classList.remove('apertado'); aoSoltar?.(); };
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    el.classList.add('apertado'); aoApertar();
+    try { el.setPointerCapture(e.pointerId); } catch (_) {} // depois da ação (livro de erros nº 6)
+  });
+  el.addEventListener('pointerup', soltar);
+  el.addEventListener('pointercancel', soltar);
+}
+ligarBotao('b-esq', () => { toque.esq = true; }, () => { toque.esq = false; });
+ligarBotao('b-dir', () => { toque.dir = true; }, () => { toque.dir = false; });
+ligarBotao('b-pulo', () => { toque.pulo = true; toque.puloApertou = true; }, () => { toque.pulo = false; });
+ligarBotao('b-ataque', () => { toque.ataqueApertou = true; });
+ligarBotao('b-especial', () => { toque.especialApertou = true; });
+ligarBotao('b-dimitri', () => { toque.dimitriApertou = true; });
+
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  teclas[e.code] = true;
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') { toque.pulo = true; toque.puloApertou = true; e.preventDefault(); }
+  if (e.code === 'KeyJ') toque.ataqueApertou = true;
+  if (e.code === 'KeyK') toque.especialApertou = true;
+  if (e.code === 'KeyL') toque.dimitriApertou = true;
+});
+addEventListener('keyup', (e) => {
+  teclas[e.code] = false;
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') toque.pulo = false;
+});
+// Sem zoom por gesto ou toque duplo
+for (const ev of ['gesturestart', 'gesturechange', 'dblclick', 'contextmenu']) addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+addEventListener('touchend', (e) => { if (jogo.rodando) e.preventDefault(); }, { passive: false });
+
+// Fim da luta: um toque em qualquer lugar.
+// Vitória: próxima luta (ou, depois da última, volta pra escolha). Derrota: repete a mesma luta.
+function depoisDoFim() {
+  if (!jogo.rodando || !jogo.fim || jogo.fimT < 1.6) return;
+  if (jogo.fim === 'derrota') { comecarLuta(jogo.idHeroi, jogo.luta); return; }
+  if (LUTAS[jogo.luta + 1]) { comecarLuta(jogo.idHeroi, jogo.luta + 1, true); return; }
+  jogo.rodando = false;
+  document.body.classList.remove('jogando');
+  document.getElementById('escolha').style.display = '';
+  for (const c of document.querySelectorAll('.cartao')) c.classList.remove('apertado');
+  aviso.textContent = 'Escolha o seu herói';
+}
+addEventListener('pointerdown', depoisDoFim);
+// Medidor de FPS escondido: 3 toques seguidos no canto de cima, à esquerda
+let toquesNoCanto = 0, ultimoToqueNoCanto = 0;
+addEventListener('pointerdown', (e) => {
+  if (e.clientX > 110 || e.clientY > 110) return;
+  const agora = performance.now();
+  toquesNoCanto = agora - ultimoToqueNoCanto < 600 ? toquesNoCanto + 1 : 1;
+  ultimoToqueNoCanto = agora;
+  if (toquesNoCanto >= 3) { toquesNoCanto = 0; jogo.fpsMostrar = !jogo.fpsMostrar; }
+});
+addEventListener('keydown', (e) => { if (!e.repeat) depoisDoFim(); });
+
+// manterBarras = passou de luta: o especial e o Dimitri continuam como estavam
+function comecarLuta(idHeroi, luta = 0, manterBarras = false) {
+  const info = LUTAS[luta];
+  jogo.idHeroi = idHeroi; jogo.luta = luta;
+  jogo.camadas = jogo.cenarios[info.cenario];
+  jogo.heroi = new Lutador(idHeroi, 430, 1);
+  jogo.chefe = new Lutador(info.chefe, 900, -1);
+  jogo.fim = null; jogo.fimT = 0; jogo.tempo = 0; jogo.tremor = 0; jogo.transforma = null; jogo.claraoTela = 0;
+  jogo.lento = 0; jogo.pausa = 0; jogo.final = null;
+  for (const a of ANEIS) a.vida = 0;
+  Object.assign(jogo.ia, { estado: 'chegar', t: 0, golpe: null, seguidas: 0, vez: 0, pegou: false, trocou: false });
+  if (!manterBarras) { jogo.especial = 0; jogo.raio = 0; }
+  jogo.recado = `${jogo.chefe.cfg.nome.toUpperCase()}!`; jogo.recadoT = -0.4;
+  Object.assign(gato, { x: 300, y: CHAO, lado: 1, estado: 'seguir', t: 0, pose: 'parado', espera: 2, acertou: false, final: false });
+  for (const f of FAISCAS) f.vida = 0;
+  for (const t of TIROS) t.vivo = false;
+  toque.puloApertou = toque.ataqueApertou = toque.especialApertou = toque.dimitriApertou = false;
+  passo(0.016); jogo.tempo = 0;
+  jogo.camX = Math.max(0, Math.min(MUNDO_L - jogo.vista.l, (430 + 900) / 2 - jogo.vista.l / 2));
+}
+
+// ---------- Escolha do herói ----------
+const aviso = document.getElementById('aviso');
+let carregando = false;
+async function escolher(idHeroi, cartao) {
+  if (carregando) return;
+  carregando = true;
+  cartao.classList.add('apertado');
+  aviso.classList.remove('erro'); aviso.textContent = 'Carregando…';
+  try {
+    // Carrega tudo de uma vez (os 3 chefes e os 2 cenários), pra não parar no meio do torneio
+    const nomesCenarios = Object.keys(CENARIOS);
+    const [pinturas] = await Promise.all([
+      Promise.all(nomesCenarios.map((n) => Promise.all(CENARIOS[n].map((c) => carregarImagem(c.arq))))),
+      carregarPersonagem(idHeroi), carregarPersonagem('dimitri'),
+      ...LUTAS.map((l) => carregarPersonagem(l.chefe)),
+    ]);
+    nomesCenarios.forEach((n, i) => { jogo.cenarios[n] = CENARIOS[n].map((c, j) => ({ ...c, img: pinturas[i][j] })); });
+    document.getElementById('escolha').style.display = 'none';
+    document.body.classList.add('jogando');
+    try { // tela cheia quando o navegador deixa
+      const raiz = document.documentElement, pedir = raiz.requestFullscreen || raiz.webkitRequestFullscreen;
+      if (pedir && matchMedia('(pointer: coarse)').matches) Promise.resolve(pedir.call(raiz)).catch(() => {});
+    } catch (_) {}
+    ajustarTela();
+    comecarLuta(idHeroi);
+    jogo.rodando = true;
+  } catch (erro) {
+    console.error(erro);
+    aviso.classList.add('erro'); aviso.textContent = 'Não consegui abrir: ' + (erro?.message ?? erro);
+    cartao.classList.remove('apertado');
+  }
+  carregando = false;
+}
+for (const cartao of document.querySelectorAll('.cartao')) {
+  cartao.addEventListener('pointerdown', (e) => { e.preventDefault(); escolher(cartao.dataset.heroi, cartao); });
+}
+
+requestAnimationFrame(quadro);
+// Porta de teste (livro de erros nº 8: aba escondida não roda requestAnimationFrame)
+window.__j2 = { jogo, toque, passo, avancar, desenhar, ELENCO, comecarLuta, gato, LUTAS };
+</script>
+</body>
+</html>

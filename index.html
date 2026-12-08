@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Noite Vermelha — Piloto 3D</title>
+<style>
+  /* Livro de erros nº 1: sem zoom nem rolagem no toque */
+  html, body { margin:0; height:100%; background:#0b1020; overflow:hidden;
+    touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+    font-family:-apple-system, "Helvetica Neue", Arial, sans-serif; color:#fff; }
+  canvas#jogo { position:fixed; inset:0; width:100%; height:100%; display:block; }
+
+  /* Camada que recebe o joystick (esquerda) e o giro da câmera (direita) */
+  #toque { position:fixed; inset:0; z-index:5; touch-action:none; }
+
+  /* Joystick virtual: aparece onde o dedo encosta */
+  #joy-base { position:fixed; width:130px; height:130px; margin:-65px 0 0 -65px; border-radius:50%;
+    background:rgba(255,255,255,.08); border:2px solid rgba(255,255,255,.28); z-index:6;
+    pointer-events:none; opacity:.55; transition:opacity .15s; }
+  #joy-pino { position:absolute; left:50%; top:50%; width:58px; height:58px; margin:-29px 0 0 -29px;
+    border-radius:50%; background:rgba(255,255,255,.4); }
+  #joy-base.ativo { opacity:1; }
+
+  /* Botões redondos da direita */
+  .botao { position:fixed; z-index:7; border-radius:50%; border:3px solid rgba(255,255,255,.55);
+    background:rgba(20,26,48,.55); color:#fff; font-weight:700; font-size:14px; letter-spacing:.3px;
+    display:flex; align-items:center; justify-content:center; touch-action:none; }
+  .botao.apertado { transform:scale(.92); background:rgba(255,255,255,.3); }
+  #b-ataque   { width:96px; height:96px; right:calc(26px + env(safe-area-inset-right)); bottom:calc(34px + env(safe-area-inset-bottom)); border-color:#ff5a5a; font-size:16px; }
+  #b-pulo     { width:80px; height:80px; right:calc(136px + env(safe-area-inset-right)); bottom:calc(20px + env(safe-area-inset-bottom)); border-color:#8fc1ff; }
+  #b-especial { width:72px; height:72px; right:calc(34px + env(safe-area-inset-right)); bottom:calc(146px + env(safe-area-inset-bottom)); border-color:#ff2d2d; }
+  #b-dimitri  { width:60px; height:60px; right:calc(140px + env(safe-area-inset-right)); bottom:calc(116px + env(safe-area-inset-bottom)); font-size:11px;
+    border-color:rgba(255,255,255,.2); color:rgba(255,255,255,.35); background:rgba(60,60,60,.35); }
+
+  /* Medidor de FPS escondido (toque triplo no canto de cima, à esquerda) */
+  #canto-fps { position:fixed; left:0; top:0; width:96px; height:96px; z-index:8; }
+  #fps { position:fixed; left:calc(10px + env(safe-area-inset-left)); top:calc(10px + env(safe-area-inset-top)); z-index:9;
+    font:600 13px/1.35 ui-monospace, Menlo, monospace; background:rgba(0,0,0,.6); padding:6px 9px; border-radius:8px;
+    pointer-events:none; display:none; white-space:pre; }
+
+  /* Vida do Vlad */
+  #vida { position:fixed; left:calc(16px + env(safe-area-inset-left)); top:calc(14px + env(safe-area-inset-top)); z-index:4;
+    pointer-events:none; font-weight:800; font-size:13px; letter-spacing:1.5px; text-shadow:0 1px 3px #000; }
+  #vida .trilho { margin-top:4px; width:min(240px, 34vw); height:14px; border-radius:8px; background:rgba(0,0,0,.55);
+    border:2px solid rgba(255,255,255,.7); overflow:hidden; }
+  #vida-cheia { height:100%; width:100%; background:linear-gradient(#ff5a5a, #c4142a); transition:width .2s; }
+  #fps { top:calc(58px + env(safe-area-inset-top)) !important; }
+  .botao.recarga { opacity:.35; }
+  /* Recado no alto da tela ("Onda 1", etc.) */
+  #recado { position:fixed; left:0; right:0; top:16%; z-index:4; text-align:center; pointer-events:none;
+    font-size:clamp(24px, 4.5vw, 44px); font-weight:800; letter-spacing:3px; text-shadow:0 0 18px #d0142c, 0 2px 4px #000;
+    opacity:0; transition:opacity .4s; }
+  #recado.aparece { opacity:1; }
+
+  /* Tela inicial */
+  #inicio { position:fixed; inset:0; z-index:20; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at 50% 35%, #26304f 0%, #0b1020 70%); text-align:center; }
+  #inicio h1 { margin:0; font-size:clamp(34px, 7vw, 68px); letter-spacing:4px; color:#fff; text-shadow:0 0 26px #d0142c; }
+  #inicio p { margin:10px 0 0; font-size:17px; color:#b9c3dd; }
+  #inicio .toque { margin-top:34px; font-size:21px; font-weight:700; color:#fff; animation:pisca 1.3s infinite; }
+  #inicio .erro { color:#ff8a8a; max-width:80%; }
+  @keyframes pisca { 50% { opacity:.35; } }
+
+  /* ---------- Cenas (diálogos e final): barras de cinema + caixa de fala ---------- */
+  .faixa { position:fixed; left:0; right:0; height:11vh; background:#000; z-index:12; pointer-events:none;
+    transition:transform .6s ease; }
+  #faixa-cima { top:0; transform:translateY(-100%); }
+  #faixa-baixo { bottom:0; transform:translateY(100%); }
+  body.em-cena #faixa-cima, body.em-cena #faixa-baixo { transform:none; }
+  /* Na cena somem os controles e a vida */
+  .botao, #joy-base, #vida, #recado { transition:opacity .3s; }
+  body.em-cena .botao, body.em-cena #joy-base, body.em-cena #vida { opacity:0; pointer-events:none; }
+  #cena-toque { position:fixed; inset:0; z-index:15; display:none; touch-action:none; }
+  body.em-cena #cena-toque { display:block; }
+
+  #fala { position:fixed; z-index:13; left:50%; bottom:calc(13vh + env(safe-area-inset-bottom)); width:min(820px, 90vw);
+    transform:translate(-50%, 30px); opacity:0; transition:opacity .3s, transform .3s; pointer-events:none;
+    display:flex; align-items:stretch; gap:16px; padding:14px 18px; box-sizing:border-box;
+    background:rgba(10,13,28,.9); border:3px solid #c4142a; border-radius:18px; box-shadow:0 0 26px rgba(208,20,44,.45); }
+  #fala.aparece { opacity:1; transform:translate(-50%, 0); }
+  #fala.direita { flex-direction:row-reverse; }
+  #fala-retrato { flex:none; width:clamp(84px, 15vw, 132px); aspect-ratio:1; border-radius:14px; border:3px solid #fff;
+    background:#26304f center/cover no-repeat; }
+  #fala-corpo { flex:1; min-width:0; display:flex; flex-direction:column; }
+  #fala-nome { font-weight:800; font-size:clamp(15px, 2.2vw, 20px); letter-spacing:2px; color:#ff5a5a; text-transform:uppercase; }
+  #fala.direita #fala-nome { color:#ffd76a; }
+  #fala-texto { margin-top:6px; font-size:clamp(19px, 3vw, 28px); line-height:1.3; font-weight:600; min-height:2.6em; }
+  #fala-seta { align-self:flex-end; font-size:15px; font-weight:700; color:#b9c3dd; animation:pisca 1.1s infinite; }
+
+  /* Corte pro preto entre a luta e a cena final */
+  #escuro { position:fixed; inset:0; z-index:11; background:#000; opacity:0; pointer-events:none; transition:opacity .4s; }
+  body.escuro #escuro { opacity:1; }
+
+  /* Clarão de impacto (a força vem do código) */
+  #clarao { position:fixed; inset:0; z-index:3; background:#fff; opacity:0; pointer-events:none; }
+  #canto-brilho { position:fixed; right:0; top:0; width:96px; height:96px; z-index:8; }
+
+  /* Fim do piloto */
+  #continua { position:fixed; inset:0; z-index:14; display:flex; flex-direction:column; align-items:center; justify-content:flex-start;
+    padding-top:17vh; box-sizing:border-box; /* no alto, pra não tampar os heróis */
+    pointer-events:none; opacity:0; transition:opacity 1.6s; text-align:center; }
+  #continua.aparece { opacity:1; }
+  #continua h2 { margin:0; font-size:clamp(40px, 9vw, 86px); letter-spacing:5px; text-shadow:0 0 30px #d0142c, 0 3px 6px #000; }
+  #continua p { margin:22px 0 0; font-size:19px; font-weight:700; color:#dfe5f5; text-shadow:0 2px 4px #000; opacity:0; transition:opacity .8s; }
+  #continua p.aparece { opacity:1; animation:pisca 1.3s infinite; }
+</style>
+<!-- Three.js em versão fixa, sem etapa de build -->
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="jogo"></canvas>
+
+<div id="toque"></div>
+<div id="joy-base"><div id="joy-pino"></div></div>
+
+<div class="botao" id="b-ataque">ATAQUE</div>
+<div class="botao" id="b-pulo">PULO</div>
+<div class="botao" id="b-especial">ESPECIAL</div>
+<div class="botao" id="b-dimitri">DIMITRI</div>
+
+<div id="vida">VLAD<div class="trilho"><div id="vida-cheia"></div></div></div>
+<div id="recado"></div>
+<div id="canto-fps"></div>
+<div id="canto-brilho"></div>
+<div id="clarao"></div>
+<div id="fps"></div>
+
+<div class="faixa" id="faixa-cima"></div>
+<div class="faixa" id="faixa-baixo"></div>
+<div id="escuro"></div>
+<div id="cena-toque"></div>
+<div id="fala">
+  <div id="fala-retrato"></div>
+  <div id="fala-corpo">
+    <div id="fala-nome"></div>
+    <div id="fala-texto"></div>
+    <div id="fala-seta">toque ▶</div>
+  </div>
+</div>
+<div id="continua"><h2>Continua…</h2><p id="de-novo">Toque para jogar de novo</p></div>
+
+<div id="inicio">
+  <h1>NOITE VERMELHA</h1>
+  <p>Piloto 3D · criado pelo Gael</p>
+  <p class="toque" id="inicio-msg">Carregando…</p>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
