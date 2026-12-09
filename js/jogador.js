@@ -55,6 +55,7 @@ export class Jogador {
 
   iniciarGolpe(n) {
     this.acao = { tipo: 'golpe', n, t: 0, dur: n === 3 ? 0.44 : 0.3, bateu: false };
+    window.Som?.tocar('ar');
     this.proximoGolpe = false;
     this.mirar(3.6);
     const empurrao = n === 3 ? 4.5 : 2.6;
@@ -64,6 +65,7 @@ export class Jogador {
 
   iniciarEspecial() {
     this.acao = { tipo: 'especial', t: 0, dur: 0.6, atingidos: new Set() };
+    window.Som?.tocar('fogo');
     this.recargaEspecial = RECARGA_ESPECIAL;
     this.proximoGolpe = false;
     this.mirar(6);
@@ -84,7 +86,7 @@ export class Jogador {
       this.mundo.efeitos?.faiscas(this._mao, forte ? LARANJA : VERMELHO, forte ? 22 : 12, forte ? 6 : 4);
       acertou = true;
     }
-    if (acertou) this.mundo.tremer(forte ? 0.11 : 0.05);
+    if (acertou) { this.mundo.tremer(forte ? 0.11 : 0.05); window.Som?.tocar(forte ? 'golpe_forte' : 'golpe'); }
     return acertou;
   }
 
@@ -97,7 +99,7 @@ export class Jogador {
     this.proximoGolpe = false;
     // Troca o estado na hora (livro de erros nº 12)
     this.acao = this.vida <= 0 ? { tipo: 'nocaute', t: 0, dur: 2.0 } : { tipo: 'apanhou', t: 0, dur: 0.35 };
-    this.mundo.tremer(0.13);
+    this.mundo.tremer(0.13); window.Som?.tocar('ai');
     return true;
   }
 
@@ -187,6 +189,7 @@ export class Jogador {
     if (!travado && this.puloGuardado > 0 && this.tempoForaDoChao < 0.12 && this.vel.y <= 0.01) {
       this.vel.y = FORCA_PULO;
       this.noChao = false;
+      window.Som?.tocar('pulo');
       this.tempoForaDoChao = 1;
       this.puloGuardado = 0;
     }

@@ -66,6 +66,7 @@ export class Parceiro {
     if (liga && this.personagem.olhos) this.personagem.olhos.color.multiplyScalar(2.4); // aceso = ganha halo
     this.luzFuria.intensity = liga ? 2.5 : 0;
     this.personagem.mostrarOlhos?.(liga);
+    if (liga) window.Som?.tocar('furia');
     this.aoMudarFuria(liga);
   }
 
@@ -173,6 +174,7 @@ export class Parceiro {
           const dx = i.pos.x - this.pos.x, dz = i.pos.z - this.pos.z, d = Math.hypot(dx, dz);
           if (i.vivo && d < 2.1) {
             i.levarGolpe(this.furia ? 2 : 1, dx / Math.max(d, 0.001), dz / Math.max(d, 0.001), this.furia);
+            window.Som?.tocar(this.furia ? 'golpe_forte' : 'golpe');
             this.mundo.efeitos?.faiscas(this._p.set(i.pos.x, i.pos.y + 1.2, i.pos.z), this.furia ? AMARELO : BRANCO, this.furia ? 18 : 9, this.furia ? 6 : 3.5);
             if (this.furia) this.mundo.tremer(0.07);
           }

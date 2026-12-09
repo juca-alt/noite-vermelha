@@ -69,6 +69,7 @@ class Capanga {
     if (forte) { this.vel.y = 4.5; this.noChao = false; }
     if (this.vida <= 0) {
       this.estado = 'nocaute'; this.t = 0;
+      window.Som?.tocar('queda');
       this.aoCair?.();
     } else if (this.estado === 'aviso' && !forte) {
       // Quem já está avisando aguenta golpe fraco (livro de erros nº 13)
@@ -110,7 +111,7 @@ class Capanga {
       const atacandoAgora = todos.reduce((n, c) => n + (c.atacando ? 1 : 0), 0);
       if (alvo && this.noChao && dist <= DIST_ATAQUE && this.espera <= 0 &&
           Math.abs(alvo.pos.y - this.pos.y) < 1.2 && atacandoAgora < MAX_ATACANDO) {
-        this.estado = 'aviso'; this.t = 0;
+        this.estado = 'aviso'; this.t = 0; window.Som?.tocar('aviso');
       }
     } else if (this.estado === 'aviso') {
       virar();

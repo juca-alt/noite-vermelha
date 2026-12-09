@@ -84,7 +84,7 @@ async function iniciar() {
   let emenda = 1;
   const emendaPos = new THREE.Vector3(), emendaGiro = new THREE.Quaternion();
   const jogoPos = new THREE.Vector3(), jogoGiro = new THREE.Quaternion();
-  dialogo.aoFalar = (quem) => { focoCena = quem === 'vlad' ? -1 : 1; };
+  dialogo.aoFalar = (quem) => { focoCena = quem === 'vlad' ? -1 : 1; window.Som?.tocar('fala'); };
 
   // O "palco" das cenas: meio do telhado, os dois frente a frente (na tela: Vlad à esquerda, Aleksei à direita)
   function porNoPalco() {
@@ -98,7 +98,7 @@ async function iniciar() {
 
   function comecarLuta() {
     document.body.classList.remove('em-cena');
-    morcegos.soltar();
+    morcegos.soltar(); window.Som?.tocar('morcegos'); window.Som?.musica('luta');
     fase = 'luta';
     ondas.recomecar(1.5);
     // A câmera do jogo assume a partir de onde a câmera da cena estava
@@ -112,6 +112,7 @@ async function iniciar() {
     fase = 'corte'; tempoCorte = 0;
     document.body.classList.add('em-cena');
     morcegos.soltar(); // a revoada passa e a tela escurece atrás dela
+    window.Som?.tocar('morcegos'); window.Som?.musica('calma'); window.Som?.tocar('vitoria');
   }
   function montarFinal() {
     porNoPalco();
@@ -298,6 +299,7 @@ async function iniciar() {
     ligarControles();
     // Começa pelo diálogo de abertura (barras de cinema); a luta vem depois
     document.body.classList.add('em-cena');
+    window.Som?.musica('calma');
     dialogo.abrir(falas.abertura, comecarLuta);
   }, { once: true });
 

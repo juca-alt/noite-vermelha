@@ -66,8 +66,10 @@
   <div id="aviso">Escolha o seu herói</div>
 </div>
 
+<script src="../js/som.js"></script>
 <script>
 'use strict';
+const som = (nome) => window.Som?.tocar(nome); // som feito no código (../js/som.js); sem ele o jogo segue mudo
 // =====================================================================
 // Noite Vermelha — Torneio de Chefes (2D). As 3 lutas em sequência:
 // Lobisomem (telhado) → Conde Edward (castelo) → Edward vira a Forma Final.
@@ -231,6 +233,7 @@ class Lutador {
     if (this.acao || this.caido) return;
     golpe ??= this.furia > 0 && this.cfg.golpeFuria ? this.cfg.golpeFuria : this.cfg.golpe;
     this.acao = { tipo: 'golpe', t: 0, dur: golpe.dur, bateu: false, golpe, dados: 0 };
+    som(golpe.tipo === 'rajada' ? 'fogo' : 'ar');
     if (golpe.salto) { this.vx = this.lado * golpe.salto[0]; this.vy = -golpe.salto[1]; this.noChao = false; }
     else this.vx = this.lado * (golpe.avanco ?? 260); // passinho pra frente no golpe
   }
@@ -242,6 +245,7 @@ class Lutador {
     if (e.tipo === 'rajada') this.bater(e);
     else if (e.tipo === 'furia') {
       this.acao = { tipo: 'pose', pose: e.pose, t: 0, dur: e.dur }; // para um instante pra "acender"
+      som('furia');
       this.furia = e.tempo + e.dur; this.invencivel = Math.max(this.invencivel, e.dur + 0.3);
     }
     return true;
@@ -271,7 +275,7 @@ class Lutador {
     else if (!(this.acao?.golpe?.salto && !this.noChao)) this.vx *= Math.pow(0.0008, dt); // freia (dt: livro de erros nº 4); no meio do bote não
 
     // Pulo, e planar segurando o pulo na descida (só quem tem capa)
-    if (!travado && quer.pular && this.noChao) { this.vy = -FORCA_PULO; this.noChao = false; }
+    if (!travado && quer.pular && this.noChao) { this.vy = -FORCA_PULO; this.noChao = false; som('pulo'); }
     this.planando = !this.noChao && !!this.cfg.planar && quer.segurandoPulo && this.vy > 0 && !this.acao;
     this.x = Math.max(70, Math.min(MUNDO_L - 70, this.x + this.vx * dt));
     if (!this.semGravidade) {
@@ -380,6 +384,7 @@ function atualizarGato(dt) {
     const p = Math.min(1, g.t / 0.45);
     g.x = g.x0 + (c.x - g.x0) * p; g.y = CHAO + (cabecaY - CHAO) * p - Math.sin(p * Math.PI) * 70; g.pose = 'bote';
     if (p >= 1) {
+      som('miau');
       ferirChefe(cfg.arranhao.dano, g.lado, 120, 'leve', cfg.arranhao.cor, c.x, cabecaY + 30);
       g.estado = 'volta'; g.t = 0; g.x0 = g.x; g.y0 = g.y; g.lado = -g.lado;
     }
@@ -405,7 +410,7 @@ function atualizarGato(dt) {
 function durDoRaio() { return gato.final ? 2.0 : ELENCO.dimitri.raio.dur; }
 function soltarRaio() {
   if (jogo.fim || jogo.raio < 1 || gato.estado !== 'seguir') return;
-  jogo.raio = 0; gato.estado = 'raio'; gato.t = 0; gato.acertou = false;
+  jogo.raio = 0; gato.estado = 'raio'; gato.t = 0; gato.acertou = false; som('miau'); som('raio');
 }
 function desenharGato(ctx) {
   const g = gato, cfg = ELENCO.dimitri, pose = cfg.poses[g.pose] ?? cfg.poses.parado, c = jogo.chefe;
@@ -442,18 +447,18 @@ function ferirChefe(dano, lado, forca, fura, cor, x, y, faiscas = 14) {
   const c = jogo.chefe, ia = jogo.ia;
   if (c.caido || ia.estado === 'entrada' || ia.estado === 'tonto') return false; // caído, se transformando ou tonto: nada entra
   const blindado = ESTADOS_BLINDADOS.includes(ia.estado);
-  if (blindado && !fura) { soltarFaiscas(x, y, [170, 180, 200], 6); return false; }
+  if (blindado && !fura) { soltarFaiscas(x, y, [170, 180, 200], 6); som('bloqueio'); return false; }
   const cancela = blindado && fura !== 'leve';
   if (cancela) { ia.estado = 'descanso'; ia.t = 0; ia.seguidas = 0; c.semGravidade = false; c.alfa = 1; }
   c.vida -= dano;
   if (blindado && !cancela) c.clarao = 0.14; else c.levarGolpe(lado, forca);
   soltarFaiscas(x, y, cor, faiscas); soltarAnel(x, y, cor);
-  jogo.tremor = Math.max(jogo.tremor, 7); jogo.pausa = 0.05;
+  jogo.tremor = Math.max(jogo.tremor, 7); jogo.pausa = 0.05; som(dano >= 2 ? 'golpe_forte' : 'golpe');
   if (c.vida <= 0) {
     c.vida = 0; c.semGravidade = false; c.alfa = 1;
     for (const t of TIROS) t.vivo = false;
     if (!LUTAS[jogo.luta + 1]) { // último chefe: fica tonto e quem dá o golpe final é o Dimitri, com o Raio Vermelho
-      jogo.final = { t: 0, soltou: false }; ia.estado = 'tonto'; ia.t = 0; jogo.lento = 0.5;
+      jogo.final = { t: 0, soltou: false }; ia.estado = 'tonto'; ia.t = 0; jogo.lento = 0.5; som('rugido');
     } else derrubarChefe(lado);
   }
   return true;
@@ -463,10 +468,10 @@ function ferirChefe(dano, lado, forca, fura, cor, x, y, faiscas = 14) {
 function derrubarChefe(lado) {
   const c = jogo.chefe;
   c.vida = 0; c.caido = true; c.semGravidade = false; c.alfa = 1; c.vx = lado * 420;
-  jogo.tremor = 18; jogo.lento = 0.7; jogo.claraoTela = 0.6;
+  jogo.tremor = 18; jogo.lento = 0.7; jogo.claraoTela = 0.6; som('queda');
   soltarFaiscas(c.x, c.y - c.cfg.altura * 0.5, [255, 230, 200], 30);
   if (LUTAS[jogo.luta + 1]?.emenda) { jogo.transforma = 0; jogo.recado = 'Ele está se transformando…'; jogo.recadoT = -0.6; }
-  else { jogo.fim = 'vitoria'; jogo.fimT = 0; }
+  else { jogo.fim = 'vitoria'; jogo.fimT = 0; window.Som?.musica(null); som('vitoria'); }
 }
 
 // Todo dano no herói passa por aqui
@@ -476,15 +481,15 @@ function ferirHeroi(dano, lado, cor) {
   h.vida -= dano;
   h.levarGolpe(lado, 520); h.invencivel = 1.0;
   soltarFaiscas(h.x, h.y - h.cfg.altura * 0.6, cor, 16); soltarAnel(h.x, h.y - h.cfg.altura * 0.6, cor);
-  jogo.tremor = 13; jogo.pausa = 0.07;
-  if (h.vida <= 0) { h.vida = 0; h.caido = true; jogo.fim = 'derrota'; jogo.fimT = 0; }
+  jogo.tremor = 13; jogo.pausa = 0.07; som('ai');
+  if (h.vida <= 0) { h.vida = 0; h.caido = true; jogo.fim = 'derrota'; jogo.fimT = 0; window.Som?.musica(null); som('derrota'); }
 }
 
 // Tiros dos chefes (bola do amuleto, onda do grito): vêm pelo chão, o herói escapa pulando
 const TIROS = Array.from({ length: 4 }, () => ({ vivo: false }));
 function soltarTiro(x, vx, golpe) {
   const t = TIROS.find((t) => !t.vivo) ?? TIROS[0];
-  t.vivo = true; t.x = x; t.vx = vx; t.golpe = golpe;
+  t.vivo = true; t.x = x; t.vx = vx; t.golpe = golpe; som('tiro');
 }
 
 // ---------- Faíscas (piscina fixa, sem criar objeto no meio da luta) ----------
@@ -553,8 +558,8 @@ function pensarChefe(dt, c, h) {
   if (c.acao?.tipo === 'apanhou') return q; // cambaleando: o relógio dele espera
 
   const dist = Math.abs(h.x - c.x), praLa = h.x < c.x ? -1 : 1;
-  const avisar = (golpe) => { ia.estado = 'aviso'; ia.t = 0; ia.golpe = golpe; ia.seguidas = 0; ia.alvoX = h.x; };
-  const decidir = (golpe) => { if (golpe.tipo === 'sumir') { ia.estado = 'sumir'; ia.t = 0; ia.golpe = golpe; ia.seguidas = 0; ia.trocou = false; } else avisar(golpe); };
+  const avisar = (golpe) => { ia.estado = 'aviso'; ia.t = 0; ia.golpe = golpe; ia.seguidas = 0; ia.alvoX = h.x; som('aviso'); if (golpe.poseAviso) som('rugido'); };
+  const decidir = (golpe) => { if (golpe.tipo === 'sumir') { ia.estado = 'sumir'; ia.t = 0; ia.golpe = golpe; ia.seguidas = 0; ia.trocou = false; som('sumir'); } else avisar(golpe); };
   ia.t += dt;
 
   if (ia.estado === 'tonto') { c.treme = 1; if (Math.floor(ia.t * 8) % 2) c.clarao = 0.08; return q; } // esperando o golpe final
@@ -592,7 +597,7 @@ function pensarChefe(dt, c, h) {
       c.poseExtra = g.pose; c.lado = ia.alvoX < ia.x0 ? -1 : 1;
       if (p >= 1) {
         c.semGravidade = false; c.y = CHAO; c.noChao = true;
-        jogo.tremor = 15; soltarFaiscas(c.x, CHAO - 20, g.cor, 22);
+        jogo.tremor = 15; soltarFaiscas(c.x, CHAO - 20, g.cor, 22); som('queda');
         if (Math.abs(h.x - c.x) < g.alcance && h.y > CHAO - 120) ia.pegou = true;
         ia.estado = 'descanso'; ia.t = 0;
       }
@@ -629,7 +634,7 @@ function virarFormaFinal() {
   Object.assign(jogo.ia, { estado: 'entrada', t: 0, golpe: null, seguidas: 0, vez: 0, pegou: false });
   jogo.transforma = null; jogo.claraoTela = 1; jogo.tremor = 18; jogo.tempo = 0;
   jogo.heroi.vida = jogo.heroi.cfg.vida;
-  jogo.recado = 'FORMA FINAL!'; jogo.recadoT = -0.6;
+  jogo.recado = 'FORMA FINAL!'; jogo.recadoT = -0.6; som('transforma'); som('rugido');
 }
 
 // ---------- Um passo do jogo (só a conta; o desenho é separado: livro de erros nº 17) ----------
@@ -642,7 +647,7 @@ function passo(dt) {
     jogo.final.t += dt;
     if (jogo.final.t >= 0.5 && gato.estado === 'seguir') {
       jogo.final.soltou = true; jogo.raio = 0;
-      Object.assign(gato, { estado: 'raio', t: 0, acertou: false, final: true });
+      Object.assign(gato, { estado: 'raio', t: 0, acertou: false, final: true }); som('miau'); som('raio_final');
       jogo.recado = 'RAIO VERMELHO!'; jogo.recadoT = 0;
     }
   }
@@ -824,10 +829,10 @@ function desenhar() {
   ctx.shadowBlur = 0;
   if (jogo.fpsMostrar) { // medidor escondido: toque triplo no canto de cima, à esquerda
     ctx.globalAlpha = 1; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(L / 2 - 125 * u, tela.height - 44 * u, 250 * u, 34 * u); // embaixo, no meio: longe dos botões
+    ctx.fillStyle = 'rgba(0,0,0,.7)'; ctx.fillRect(L / 2 - 125 * u, tela.height - 108 * u, 250 * u, 34 * u); // embaixo, no meio: longe dos botões, acima do botão de som
     ctx.fillStyle = jogo.fps >= 55 ? '#3ddc6a' : jogo.fps >= 40 ? '#ffd040' : '#ff5a5a';
     ctx.font = `800 ${Math.round(20 * u)}px ${fonte}`;
-    ctx.fillText(`${Math.round(jogo.fps)} fps${jogo.nitidezReduzida ? ' · nitidez reduzida' : ''}`, L / 2 - 115 * u, tela.height - 20 * u);
+    ctx.fillText(`${Math.round(jogo.fps)} fps${jogo.nitidezReduzida ? ' · nitidez reduzida' : ''}`, L / 2 - 115 * u, tela.height - 84 * u);
   }
 }
 
@@ -973,6 +978,7 @@ function comecarLuta(idHeroi, luta = 0, manterBarras = false) {
   for (const t of TIROS) t.vivo = false;
   toque.puloApertou = toque.ataqueApertou = toque.especialApertou = toque.dimitriApertou = false;
   passo(0.016); jogo.tempo = 0;
+  window.Som?.musica('luta');
   jogo.camX = Math.max(0, Math.min(MUNDO_L - jogo.vista.l, (430 + 900) / 2 - jogo.vista.l / 2));
 }
 
@@ -982,7 +988,7 @@ let carregando = false;
 async function escolher(idHeroi, cartao) {
   if (carregando) return;
   carregando = true;
-  cartao.classList.add('apertado');
+  cartao.classList.add('apertado'); som('escolha');
   aviso.classList.remove('erro'); aviso.textContent = 'Carregando…';
   try {
     // Carrega tudo de uma vez (os 3 chefes e os 2 cenários), pra não parar no meio do torneio
