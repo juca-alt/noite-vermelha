@@ -48,6 +48,17 @@
     border:2px solid rgba(255,255,255,.7); overflow:hidden; }
   #vida-cheia { height:100%; width:100%; background:linear-gradient(#ff5a5a, #c4142a); transition:width .2s; }
   #fps { top:calc(58px + env(safe-area-inset-top)) !important; }
+  /* Vida do chefe: à direita, só aparece na luta de chefe */
+  #vida-chefe { position:fixed; right:calc(16px + env(safe-area-inset-right)); top:calc(14px + env(safe-area-inset-top)); z-index:4;
+    pointer-events:none; font-weight:800; font-size:13px; letter-spacing:1.5px; text-shadow:0 1px 3px #000; text-align:right;
+    opacity:0; transition:opacity .3s; }
+  body.chefe #vida-chefe { opacity:1; }
+  body.em-cena #vida-chefe { opacity:0; }
+  #vida-chefe .trilho { margin-top:4px; width:min(300px, 40vw); height:14px; border-radius:8px; background:rgba(0,0,0,.55);
+    border:2px solid rgba(255,255,255,.7); overflow:hidden; display:flex; justify-content:flex-end; }
+  #vida-chefe-cheia { height:100%; width:100%; background:linear-gradient(#ffb020, #d0142c); transition:width .2s; }
+  /* Na luta de chefe desta etapa ainda não há especial nem Dimitri */
+  body.chefe #b-especial, body.chefe #b-dimitri { opacity:0; pointer-events:none; }
   .botao.recarga { opacity:.35; }
   /* Recado no alto da tela ("Onda 1", etc.) */
   #recado { position:fixed; left:0; right:0; top:16%; z-index:4; text-align:center; pointer-events:none;
@@ -127,6 +138,7 @@
 <div class="botao" id="b-dimitri">DIMITRI</div>
 
 <div id="vida">VLAD<div class="trilho"><div id="vida-cheia"></div></div></div>
+<div id="vida-chefe"><span id="vida-chefe-nome">LOBISOMEM</span><div class="trilho"><div id="vida-chefe-cheia"></div></div></div>
 <div id="recado"></div>
 <div id="canto-fps"></div>
 <div id="canto-brilho"></div>

@@ -11,6 +11,7 @@ import { Dialogo } from './dialogo.js';
 import { Cinema } from './cinema.js';
 import { Brilho } from './brilho.js';
 import { Morcegos } from './morcegos.js';
+import { LutaDeChefe } from './chefe.js';
 import { difAngulo } from './fisica.js';
 import { entrada, iniciarControles, ligarControles, lerDirecao, fimDoQuadro } from './controles.js';
 
@@ -78,7 +79,7 @@ async function iniciar() {
   await dialogo.preparar(config);
   const cinema = new Cinema(camera, cenario.colisores);
   const SEM_TOQUE = { x: 0, y: 0, pulo: false, puloApertou: false, ataqueApertou: false, especialApertou: false, camDX: 0, camDY: 0 };
-  let fase = 'abertura';   // abertura → luta → respiro → corte → conversa → giro
+  let fase = 'abertura';   // abertura → luta → respiro → corteChefe → chefe → corte → conversa → giro
   let respiro = 0, tempoGiro = 0, tempoCorte = 0, focoCena = 0;
   // Emenda suave da câmera da cena pra câmera do jogo
   let emenda = 1;
@@ -107,6 +108,41 @@ async function iniciar() {
     cam.inclinacao = 0.26; cam.semMexer = 0; cam._primeira = true;
   }
 
+  // ---------- Luta de chefe: as figuras do jogo 2D dentro do telhado, com a câmera de lado ----------
+  const luta = new LutaDeChefe(cena, camera, efeitos, {
+    clarao: (f) => { clarao = Math.max(clarao, f); },
+  });
+  await luta.preparar(['vlad', 'aleksei', 'lobisomem']);
+  const barraChefe = document.getElementById('vida-chefe-cheia'), nomeChefe = document.getElementById('vida-chefe-nome');
+  const centroDaLuta = new THREE.Vector3(0, 0, 2);
+  // Corte pro preto com morcegos, e a luta de chefe é montada no escuro
+  function comecarChefe() {
+    fase = 'corteChefe'; tempoCorte = 0;
+    morcegos.soltar(); window.Som?.tocar('morcegos');
+  }
+  let chefeJaVeio = false;
+  function montarChefe(id = 'lobisomem') {
+    chefeJaVeio = true;
+    // Os bonecos do piloto saem; entram as figuras
+    jogador.personagem.raiz.visible = false; parceiro.personagem.raiz.visible = false;
+    for (const c of ondas.capangas) { c.estado = 'fora'; c.personagem.raiz.visible = false; }
+    luta.comecar(id);
+    nomeChefe.textContent = luta.chefe.cfg.nome.toUpperCase();
+    fase = 'chefe';
+    document.body.classList.remove('escuro', 'em-cena'); document.body.classList.add('chefe');
+    window.Som?.musica('luta'); window.Som?.tocar('rugido');
+    mostrarRecado(`CHEFE: ${luta.chefe.cfg.nome.toUpperCase()}!`, 2.4);
+  }
+  function sairDoChefe() {
+    luta.encerrar();
+    document.body.classList.remove('chefe');
+    jogador.personagem.raiz.visible = true; parceiro.personagem.raiz.visible = true;
+  }
+  // Derrota: um toque (ou tecla) repete a luta de chefe
+  const tentarDeNovo = () => { if (fase === 'chefe' && luta.fim === 'derrota' && luta.fimT > 1.5) montarChefe(); };
+  addEventListener('pointerdown', tentarDeNovo);
+  addEventListener('keydown', (e) => { if (!e.repeat) tentarDeNovo(); });
+
   // Final: corte rápido pro preto, os dois voltam pro meio do telhado (lugar livre pra câmera girar)
   function comecarFinal() {
     fase = 'corte'; tempoCorte = 0;
@@ -115,6 +151,7 @@ async function iniciar() {
     window.Som?.tocar('morcegos'); window.Som?.musica('calma'); window.Som?.tocar('vitoria');
   }
   function montarFinal() {
+    sairDoChefe();
     porNoPalco();
     jogador.vida = jogador.vidaMax; jogador.invencivel = 0; jogador.acao = null;
     jogador.personagem.raiz.visible = true;
@@ -144,7 +181,7 @@ async function iniciar() {
   parceiro.aoMudarFuria = (liga) => { if (liga) mostrarRecado('Aleksei: MODO FÚRIA!', 2.4); };
   ondas.aoMudar = (o) => {
     if (o === 'fim') {
-      // Um respiro e entra o diálogo final
+      // Um respiro e entra o chefe
       mostrarRecado('Ondas vencidas!', 1.8);
       fase = 'respiro'; respiro = 1.8;
     } else {
@@ -209,10 +246,24 @@ async function iniciar() {
       if (fase === 'respiro') {
         respiro -= dt;
         const prontos = jogador.noChao && !jogador.acao && parceiro.noChao;
-        if ((respiro <= 0 && prontos) || respiro < -3) comecarFinal();
+        if ((respiro <= 0 && prontos) || respiro < -3) comecarChefe();
       }
+    } else if (fase === 'corteChefe') {
+      // Tela escurecendo antes do chefe
+      jogador.atualizar(dt, SEM_TOQUE, cam.yaw);
+      parceiro.atualizarEmCena(dt, jogador.pos.x, jogador.pos.z);
+      efeitos.atualizar(dt);
+      tempoCorte += dt;
+      if (tempoCorte > 0.4) document.body.classList.add('escuro');
+      if (tempoCorte > 0.9) montarChefe();
+    } else if (fase === 'chefe') {
+      luta.atualizar(dt, entrada);
+      efeitos.atualizar(dt);
+      if (luta.fim === 'derrota' && luta.fimT > 1.5 && tempoRecado <= 0) mostrarRecado('Toque para tentar de novo', 60);
+      if (luta.fim === 'vitoria' && luta.fimT > 2.2) comecarFinal();
     } else if (fase === 'corte') {
       // Tela escurecendo: o jogo segue um instante e então a cena final é montada
+      if (luta.ativa) luta.atualizar(dt, null);
       jogador.atualizar(dt, SEM_TOQUE, cam.yaw);
       parceiro.atualizarEmCena(dt, jogador.pos.x, jogador.pos.z);
       efeitos.atualizar(dt);
@@ -224,7 +275,7 @@ async function iniciar() {
       jogador.direcao += difAngulo(jogador.direcao, Math.atan2(parceiro.pos.x - jogador.pos.x, parceiro.pos.z - jogador.pos.z)) * (1 - Math.exp(-8 * dt));
       jogador.atualizar(dt, SEM_TOQUE, cam.yaw);
       parceiro.atualizarEmCena(dt, jogador.pos.x, jogador.pos.z);
-      if (fase !== 'abertura') ondas.atualizar(dt, herois);
+      if (fase !== 'abertura' && !chefeJaVeio) ondas.atualizar(dt, herois); // depois do chefe não há mais capangas
       efeitos.atualizar(dt);
       dialogo.atualizar(dt);
       cinema.atualizar(dt, jogador.pos, parceiro.pos, focoCena);
@@ -235,10 +286,12 @@ async function iniciar() {
       }
     }
 
-    barraVida.style.width = (jogador.vida / jogador.vidaMax * 100) + '%';
+    const naLuta = luta.ativa;
+    barraVida.style.width = (naLuta ? luta.heroi.vida / luta.heroi.cfg.vida : jogador.vida / jogador.vidaMax) * 100 + '%';
+    if (naLuta) barraChefe.style.width = (luta.chefe.vida / luta.chefe.cfg.vida * 100) + '%';
     botaoEspecial.classList.toggle('recarga', jogador.recargaEspecial > 0);
     if (tempoRecado > 0) { tempoRecado -= dt; if (tempoRecado <= 0) recado.classList.remove('aparece'); }
-    cenario.atualizar(camera.position, jogador.pos);
+    cenario.atualizar(camera.position, naLuta ? centroDaLuta : jogador.pos);
     fimDoQuadro();
   }
 
@@ -298,13 +351,15 @@ async function iniciar() {
     rodando = true;
     ligarControles();
     // Começa pelo diálogo de abertura (barras de cinema); a luta vem depois
+    // Atalho de teste: abrir com ?chefe no endereço pula direto pra luta de chefe
+    if (new URLSearchParams(location.search).has('chefe')) { montarChefe(); return; }
     document.body.classList.add('em-cena');
     window.Som?.musica('calma');
     dialogo.abrir(falas.abertura, comecarLuta);
   }, { once: true });
 
   // Porta de teste (livro de erros nº 8: aba escondida não roda requestAnimationFrame)
-  window.__nv = { jogador, cam, entrada, passo, cenario, renderizador, cena, camera, ondas, efeitos, parceiro, dialogo, cinema, brilho, morcegos, desenhar: () => brilho.desenhar(), get lento() { return lento; }, get fase() { return fase; } };
+  window.__nv = { jogador, cam, entrada, passo, cenario, renderizador, cena, camera, ondas, efeitos, parceiro, dialogo, cinema, brilho, morcegos, luta, montarChefe, desenhar: () => brilho.desenhar(), get lento() { return lento; }, get fase() { return fase; } };
 }
 
 iniciar().catch((erro) => {
