@@ -63,8 +63,8 @@
   .barrinha .trilho { display:inline-block; vertical-align:middle; margin:0 8px 0 0 !important; width:min(150px, 22vw) !important; height:9px !important; border-width:1.5px !important; }
   .barrinha .cheia { height:100%; width:0; }
   #especial-cheia { background:#ffb020; } #dimitri-cheia { background:#ff3b3b; }
-  .barrinha.pronta { animation:pisca .5s infinite alternate; }
-  @keyframes pisca { from { opacity:1; } to { opacity:.55; } }
+  .barrinha.pronta { animation:piscaBarra .5s infinite alternate; }
+  @keyframes piscaBarra { from { opacity:1; } to { opacity:.55; } }
   /* Na luta de chefe, ESPECIAL e DIMITRI acendem quando a barra enche */
   body.chefe #b-especial:not(.recarga) { background:rgba(255,176,32,.38); box-shadow:0 0 22px #ffb020; }
   body.chefe #b-dimitri:not(.recarga) { background:rgba(255,59,59,.38); box-shadow:0 0 22px #ff3b3b; }
@@ -126,6 +126,7 @@
   #continua h2 { margin:0; font-size:clamp(40px, 9vw, 86px); letter-spacing:5px; text-shadow:0 0 30px #d0142c, 0 3px 6px #000; }
   #continua p { margin:22px 0 0; font-size:19px; font-weight:700; color:#dfe5f5; text-shadow:0 2px 4px #000; opacity:0; transition:opacity .8s; }
   #continua p.aparece { opacity:1; animation:pisca 1.3s infinite; }
+  #continua #assinatura { animation:none; text-align:center; line-height:1.5; }
 </style>
 <!-- Three.js em versão fixa, sem etapa de build -->
 <script type="importmap">
@@ -169,7 +170,7 @@
     <div id="fala-seta">toque ▶</div>
   </div>
 </div>
-<div id="continua"><h2>Continua…</h2><p id="de-novo">Toque para jogar de novo</p></div>
+<div id="continua"><h2>VOCÊ VENCEU!</h2><p id="assinatura" class="aparece">O Raio Vermelho do Dimitri salvou a noite.<br>Um jogo criado pelo Gael.</p><p id="de-novo">Toque para jogar de novo</p></div>
 
 <div id="inicio">
   <h1>NOITE VERMELHA</h1>

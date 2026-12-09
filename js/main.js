@@ -11,7 +11,7 @@ import { Dialogo } from './dialogo.js';
 import { Cinema } from './cinema.js';
 import { Brilho } from './brilho.js';
 import { Morcegos } from './morcegos.js';
-import { LutaDeChefe } from './chefe.js';
+import { LutaDeChefe, ELENCO } from './chefe.js';
 import { criarCastelo } from './castelo.js';
 import { difAngulo } from './fisica.js';
 import { entrada, iniciarControles, ligarControles, lerDirecao, fimDoQuadro } from './controles.js';
@@ -122,6 +122,10 @@ async function iniciar() {
     { chefe: 'forma_final', centro: castelo.centro, castelo: true },                      // perdeu pra ela? repete só ela
   ];
   let lutaAtual = 0, manterBarras = false;
+  // Aquecimento: manda as figuras e o castelo pra placa de vídeo já no carregamento,
+  // pra não dar uma travadinha na primeira vez que cada chefe aparece
+  for (const cfg of Object.values(ELENCO)) for (const pose of Object.values(cfg.poses)) if (pose.tex) renderizador.initTexture(pose.tex);
+  castelo.mostrar(true); luta.comecar('lobisomem'); renderizador.compile(cena, camera); luta.encerrar(); castelo.mostrar(false);
   const botaoDimitri = document.getElementById('b-dimitri');
   const barraEspecial = document.getElementById('barra-especial'), cheiaEspecial = document.getElementById('especial-cheia');
   const barraDimitri = document.getElementById('barra-dimitri'), cheiaDimitri = document.getElementById('dimitri-cheia');
@@ -143,11 +147,17 @@ async function iniciar() {
     jogador.personagem.raiz.visible = false; parceiro.personagem.raiz.visible = false;
     for (const c of ondas.capangas) { c.estado = 'fora'; c.personagem.raiz.visible = false; }
     luta.comecar(L.chefe, L.centro, manterBarras, { viraEm: L.viraEm, ultimo: n === LUTAS.length - 1 && !L.viraEm }); manterBarras = false;
-    nomeChefe.textContent = luta.chefe.cfg.nome.toUpperCase();
+    rotuloDoChefe();
     fase = 'chefe';
     document.body.classList.remove('escuro', 'em-cena'); document.body.classList.add('chefe');
     window.Som?.musica('luta'); window.Som?.tocar('rugido');
     mostrarRecado(`CHEFE: ${luta.chefe.cfg.nome.toUpperCase()}!`, 2.4);
+  }
+  // Em cima da barra do chefe: "LUTA 2 DE 3 · CONDE EDWARD"
+  let chefeNaTela = null;
+  function rotuloDoChefe() {
+    chefeNaTela = luta.chefe.cfg;
+    nomeChefe.textContent = `LUTA ${lutaAtual + 1} DE ${LUTAS.length} · ${chefeNaTela.nome.toUpperCase()}`;
   }
   function sairDoChefe() {
     luta.encerrar(); castelo.mostrar(false);
@@ -276,8 +286,8 @@ async function iniciar() {
     } else if (fase === 'chefe') {
       luta.atualizar(dt, entrada);
       efeitos.atualizar(dt);
-      if (nomeChefe.textContent !== luta.chefe.cfg.nome.toUpperCase()) { // transformou: passa a valer a luta seguinte
-        nomeChefe.textContent = luta.chefe.cfg.nome.toUpperCase(); lutaAtual = Math.min(lutaAtual + 1, LUTAS.length - 1);
+      if (chefeNaTela !== luta.chefe.cfg) { // transformou: passa a valer a luta seguinte
+        lutaAtual = Math.min(lutaAtual + 1, LUTAS.length - 1); rotuloDoChefe();
       }
       if (luta.recado) { mostrarRecado(luta.recado, luta.recado === luta.chefe.cfg.dica ? 3 : 1.3); luta.recado = null; }
       if (luta.fim === 'derrota' && luta.fimT > 1.5 && tempoRecado <= 0) mostrarRecado('Toque para tentar de novo', 60);
