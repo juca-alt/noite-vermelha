@@ -48,6 +48,24 @@ export const ELENCO = {
     bote: { pose: 'bote', dur: 1.2, alcance: 150, dano: 2, cor: [1, 0.94, 0.78], salto: [640, 620], continuo: true, aviso: 0.8, poseAviso: 'uivo' },
     escolher(dist, ia) { return dist <= 205 ? this.golpe : (ia.t > 1.5 && dist > 300 && dist < 600 ? this.bote : null); },
     revide(dist) { return dist < 260 ? this.golpe : this.bote; },
+    dica: '! vermelho? Saia de perto!',
+  },
+  edward: {
+    nome: 'Conde Edward', artigo: 'o', pasta: 'edward', altura: 290, olha: -1, vel: 200, vida: 16,
+    poses: { guarda: {}, andar: {}, garra: {}, amuleto: {}, capa: {}, derrotado: {} },
+    andar: ['andar', 'guarda'], noAr: 'guarda', planar: null, poseCaido: 'derrotado',
+    golpe: { pose: 'garra', dur: 0.5, alcance: 235, dano: 1, cor: [1, 0.94, 0.78], aviso: 0.55, avanco: 330 },
+    // Amuleto: solta uma bola vermelha que vem pelo chão. O jeito de escapar é pular.
+    tiro: { tipo: 'tiro', pose: 'amuleto', dur: 0.5, dano: 1, cor: [1, 0.16, 0.24], aviso: 0.7, poseAviso: 'amuleto', vel: 560, raio: 30 },
+    // Capa: some e reaparece atrás do herói, já preparando a garra
+    sumir: { tipo: 'sumir', pose: 'capa', dur: 0.8 },
+    escolher(dist, ia) {
+      if (dist <= 235) return this.golpe;
+      if (ia.t > 1.1) return (ia.vez++ % 2 === 0 && dist > 300) ? this.tiro : this.sumir;
+      return null;
+    },
+    revide() { return this.sumir; },
+    dica: 'Bola vermelha? PULE!',
   },
 };
 
@@ -193,6 +211,7 @@ class Lutador {
     if (this.clarao > 0) this.material.color.setScalar(1 + this.clarao * 12); else this.material.color.copy(TINTA);
     const pisca = this.invencivel > 0 && !this.caido && Math.floor(this.relogio * 14) % 2 ? 0.55 : 1;
     this.material.opacity = this.alfa * pisca;
+    this.material.alphaTest = 0.3 * this.material.opacity; // sumindo na capa: o recorte acompanha
     m.visible = this.alfa > 0.02;
 
     // Sombra: encolhe quando ele sobe
@@ -253,6 +272,8 @@ export class LutaDeChefe {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: texAura, color: new THREE.Color(r, g, b), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true }));
       s.visible = false; return s;
     };
+    // Tiros dos chefes (bola do amuleto): vêm pelo chão, o herói escapa pulando
+    this.tiros = Array.from({ length: 4 }, () => ({ vivo: false, x: 0, vx: 0, golpe: null, bola: novaAura(2.6, 0.25, 0.3), miolo: novaAura(3, 2.2, 2.2) }));
     this.auraFuria = novaAura(1.6, 1.25, 0.2); this.auraGato = novaAura(1.8, 0.15, 0.15); this.auraRaio = novaAura(2.2, 0.4, 0.3);
     // O Raio Vermelho: duas faixas (vermelha grossa e miolo claro), cores acima de 1 pra ganhar halo
     const faixa = (r, g, b, alfa) => new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
@@ -261,7 +282,9 @@ export class LutaDeChefe {
     this.raioFora.visible = this.raioMiolo.visible = false;
     this.extras = new THREE.Group(); this.extras.visible = false;
     this.extras.add(this.gatoSombra, this.gatoCartao, this.auraFuria, this.auraGato, this.auraRaio, this.raioFora, this.raioMiolo);
+    for (const t of this.tiros) this.extras.add(t.bola, t.miolo);
     cena.add(this.extras);
+    this.dicaDada = false;
     this._a = new THREE.Vector3(); this._b = new THREE.Vector3();
   }
 
@@ -272,7 +295,9 @@ export class LutaDeChefe {
     return alvo.set(this.centro.x - (x - MUNDO_L / 2) * U, this.centro.y + (CHAO - y) * U, this.centro.z);
   }
 
-  comecar(idChefe) {
+  // centro = onde fica a arena no mundo; manterBarras = especial e Dimitri continuam de uma luta pra outra
+  comecar(idChefe, centro, manterBarras = false) {
+    if (centro) this.centro.copy(centro);
     for (const l of this.lutadores) { l.material.dispose(); l.sombra.material.dispose(); }
     this.grupo.clear();
     // O chefe fica no meio; o herói do jogador um pouco mais perto da câmera; o parceiro um pouco atrás
@@ -283,7 +308,9 @@ export class LutaDeChefe {
     Object.assign(this.ia, { estado: 'chegar', t: 0, golpe: null, seguidas: 0, vez: 0, pegou: false, trocou: false });
     this.fim = null; this.fimT = 0; this.tremor = 0; this.pausa = 0; this.lento = 0; this.tempo = 0;
     this.esperaParceiro = 1.5;
-    this.especial = 0; this.raio = 0; this.recado = null;
+    if (!manterBarras) { this.especial = 0; this.raio = 0; }
+    this.recado = null; this.dicaDada = false;
+    for (const t of this.tiros) t.vivo = false;
     Object.assign(this.gato, { x: 300, y: CHAO, lado: 1, estado: 'seguir', t: 0, pose: 'parado', espera: 2, acertou: false });
     this.camX = (430 + 900) / 2;
     this.grupo.visible = true; this.extras.visible = true; this.ativa = true;
@@ -334,21 +361,37 @@ export class LutaDeChefe {
 
     const dist = Math.abs(h.x - c.x), praLa = h.x < c.x ? -1 : 1;
     const avisar = (golpe) => { ia.estado = 'aviso'; ia.t = 0; ia.golpe = golpe; ia.seguidas = 0; ia.alvoX = h.x; som('aviso'); if (golpe.poseAviso) som('rugido'); };
+    const decidir = (golpe) => { if (golpe.tipo === 'sumir') { ia.estado = 'sumir'; ia.t = 0; ia.golpe = golpe; ia.seguidas = 0; ia.trocou = false; som('sumir'); } else avisar(golpe); };
     ia.t += dt;
 
     // Apanhou 3 seguidas: fica bravo e já revida (não dá pra bater sem parar)
-    if (ia.seguidas >= 3 && !ESTADOS_BLINDADOS.includes(ia.estado)) avisar(cfg.revide(dist, ia));
+    if (ia.seguidas >= 3 && !ESTADOS_BLINDADOS.includes(ia.estado)) decidir(cfg.revide(dist, ia));
 
     if (ia.estado === 'chegar') {
       const golpe = cfg.escolher(dist, ia);
-      if (golpe) avisar(golpe); else q.dir = praLa;
+      if (golpe) decidir(golpe); else q.dir = praLa;
     } else if (ia.estado === 'aviso') {
       const g = ia.golpe;
       if (g.poseAviso) c.poseExtra = g.poseAviso;
       c.treme = 1;
-      if (ia.t >= g.aviso) { c.lado = praLa; ia.estado = 'ataque'; ia.t = 0; c.bater(g); }
+      if (ia.t >= g.aviso) {
+        c.lado = praLa; ia.estado = 'ataque'; ia.t = 0;
+        if (g.tipo === 'tiro') { c.acao = { tipo: 'pose', pose: g.pose, t: 0, dur: g.dur }; this.soltarTiro(c.x + praLa * 70, praLa * g.vel, g); }
+        else c.bater(g);
+      }
     } else if (ia.estado === 'ataque') {
       if (!c.acao) { ia.estado = 'descanso'; ia.t = 0; }
+    } else if (ia.estado === 'sumir') { // some na capa e reaparece atrás do herói
+      const g = ia.golpe, p = ia.t / g.dur;
+      c.poseExtra = g.pose;
+      c.alfa = Math.max(0, Math.min(1, p < 0.5 ? 1 - p * 2.4 : (p - 0.5) * 2.4));
+      if (p >= 0.5 && !ia.trocou) {
+        ia.trocou = true;
+        let x = h.x - h.lado * 250;                               // nas costas do herói…
+        if (x < 130 || x > MUNDO_L - 130) x = h.x + h.lado * 250; // …ou na frente, se atrás é parede
+        c.x = x; c.vx = 0;
+      }
+      if (p >= 1) { c.alfa = 1; avisar(cfg.golpe); }
     } else if (ia.estado === 'descanso') {
       if (ia.t >= (cfg.descanso ?? 1.0)) {
         // Herói encostado na parede: o chefe dá espaço antes de voltar
@@ -360,6 +403,11 @@ export class LutaDeChefe {
       else q.dir = -praLa;
     }
     return q;
+  }
+
+  soltarTiro(x, vx, golpe) {
+    const t = this.tiros.find((t) => !t.vivo) ?? this.tiros[0];
+    t.vivo = true; t.x = x; t.vx = vx; t.golpe = golpe; som('tiro');
   }
 
   // O parceiro luta sozinho: fica do outro lado do chefe, bate quando dá e se afasta no aviso
@@ -436,6 +484,18 @@ export class LutaDeChefe {
       h.x = Math.max(70, Math.min(MUNDO_L - 70, quero));
       if (h.x !== quero) c.x = h.x - (dx >= 0 ? junto : -junto); // herói na parede: quem sai é o chefe
     }
+    // Tiros pelo chão: pegam o herói se ele não estiver no alto do pulo
+    for (const t of this.tiros) {
+      if (!t.vivo) continue;
+      t.x += t.vx * dt;
+      if (t.x < -80 || t.x > MUNDO_L + 80) { t.vivo = false; continue; }
+      this.efeitos.rastro(this.ponto(t.x, CHAO - t.golpe.raio, this._p), t.golpe.cor, 1);
+      if (Math.abs(t.x - h.x) < t.golpe.raio + 22 && h.y > CHAO - 60 && h.invencivel <= 0 && !h.caido) {
+        this.ferirHeroi(t.golpe.dano, t.vx > 0 ? 1 : -1, t.golpe.cor); t.vivo = false;
+      }
+    }
+    // Dica do chefe, um pouco depois do começo
+    if (!this.dicaDada && this.tempo > 2.8 && c.cfg.dica) { this.dicaDada = true; this.recado = c.cfg.dica; }
     this.tremor *= Math.pow(0.001, dt);
   }
 
@@ -488,6 +548,15 @@ export class LutaDeChefe {
     this.ponto(g.x, CHAO, this.gatoSombra.position); this.gatoSombra.position.y += 0.025; this.gatoSombra.position.z += zGato;
     this.gatoSombra.scale.set(0.28, 1, 0.12);
 
+    // Bolas do amuleto: halo vermelho com miolo claro, pulsando
+    for (const t of this.tiros) {
+      t.bola.visible = t.miolo.visible = t.vivo;
+      if (!t.vivo) continue;
+      const r = t.golpe.raio * U, pulso = 1 + Math.sin(this.tempo * 30) * 0.12;
+      this.ponto(t.x, CHAO - t.golpe.raio, t.bola.position); t.bola.position.z -= 0.14;
+      t.miolo.position.copy(t.bola.position); t.miolo.position.z -= 0.01;
+      t.bola.scale.setScalar(r * 5 * pulso); t.miolo.scale.setScalar(r * 2.2);
+    }
     // Aura vermelha do gato: fraca com a barra cheia, forte soltando o raio
     const noRaio = g.estado === 'raio';
     this.auraGato.visible = noRaio || this.raio >= 1;

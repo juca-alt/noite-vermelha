@@ -12,6 +12,7 @@ import { Cinema } from './cinema.js';
 import { Brilho } from './brilho.js';
 import { Morcegos } from './morcegos.js';
 import { LutaDeChefe } from './chefe.js';
+import { criarCastelo } from './castelo.js';
 import { difAngulo } from './fisica.js';
 import { entrada, iniciarControles, ligarControles, lerDirecao, fimDoQuadro } from './controles.js';
 
@@ -112,7 +113,14 @@ async function iniciar() {
   const luta = new LutaDeChefe(cena, camera, efeitos, {
     clarao: (f) => { clarao = Math.max(clarao, f); },
   });
-  await luta.preparar(['vlad', 'aleksei', 'lobisomem', 'dimitri']);
+  await luta.preparar(['vlad', 'aleksei', 'lobisomem', 'dimitri', 'edward']);
+  const castelo = criarCastelo(cena);
+  // As lutas de chefe, em ordem: Lobisomem no telhado → Conde Edward no salão do castelo
+  const LUTAS = [
+    { chefe: 'lobisomem', centro: new THREE.Vector3(0, 0, 2), castelo: false },
+    { chefe: 'edward', centro: castelo.centro, castelo: true },
+  ];
+  let lutaAtual = 0, manterBarras = false;
   const botaoDimitri = document.getElementById('b-dimitri');
   const barraEspecial = document.getElementById('barra-especial'), cheiaEspecial = document.getElementById('especial-cheia');
   const barraDimitri = document.getElementById('barra-dimitri'), cheiaDimitri = document.getElementById('dimitri-cheia');
@@ -120,17 +128,20 @@ async function iniciar() {
   const barraChefe = document.getElementById('vida-chefe-cheia'), nomeChefe = document.getElementById('vida-chefe-nome');
   const centroDaLuta = new THREE.Vector3(0, 0, 2);
   // Corte pro preto com morcegos, e a luta de chefe é montada no escuro
-  function comecarChefe() {
+  function comecarChefe(n = 0) {
+    lutaAtual = n; manterBarras = n > 0; // especial e Dimitri continuam de uma luta pra outra
     fase = 'corteChefe'; tempoCorte = 0;
     morcegos.soltar(); window.Som?.tocar('morcegos');
   }
   let chefeJaVeio = false;
-  function montarChefe(id = 'lobisomem') {
-    chefeJaVeio = true;
+  function montarChefe(n = lutaAtual) {
+    chefeJaVeio = true; lutaAtual = n;
+    const L = LUTAS[n];
+    castelo.mostrar(L.castelo);
     // Os bonecos do piloto saem; entram as figuras
     jogador.personagem.raiz.visible = false; parceiro.personagem.raiz.visible = false;
     for (const c of ondas.capangas) { c.estado = 'fora'; c.personagem.raiz.visible = false; }
-    luta.comecar(id);
+    luta.comecar(L.chefe, L.centro, manterBarras); manterBarras = false;
     nomeChefe.textContent = luta.chefe.cfg.nome.toUpperCase();
     fase = 'chefe';
     document.body.classList.remove('escuro', 'em-cena'); document.body.classList.add('chefe');
@@ -138,7 +149,7 @@ async function iniciar() {
     mostrarRecado(`CHEFE: ${luta.chefe.cfg.nome.toUpperCase()}!`, 2.4);
   }
   function sairDoChefe() {
-    luta.encerrar();
+    luta.encerrar(); castelo.mostrar(false);
     document.body.classList.remove('chefe');
     botaoDimitri.classList.add('recarga');
     jogador.personagem.raiz.visible = true; parceiro.personagem.raiz.visible = true;
@@ -254,9 +265,9 @@ async function iniciar() {
         if ((respiro <= 0 && prontos) || respiro < -3) comecarChefe();
       }
     } else if (fase === 'corteChefe') {
-      // Tela escurecendo antes do chefe
-      jogador.atualizar(dt, SEM_TOQUE, cam.yaw);
-      parceiro.atualizarEmCena(dt, jogador.pos.x, jogador.pos.z);
+      // Tela escurecendo antes do chefe (vindo dos capangas ou de outra luta de chefe)
+      if (luta.ativa) luta.atualizar(dt, null);
+      else { jogador.atualizar(dt, SEM_TOQUE, cam.yaw); parceiro.atualizarEmCena(dt, jogador.pos.x, jogador.pos.z); }
       efeitos.atualizar(dt);
       tempoCorte += dt;
       if (tempoCorte > 0.4) document.body.classList.add('escuro');
@@ -264,9 +275,9 @@ async function iniciar() {
     } else if (fase === 'chefe') {
       luta.atualizar(dt, entrada);
       efeitos.atualizar(dt);
-      if (luta.recado) { mostrarRecado(luta.recado, 1.3); luta.recado = null; }
+      if (luta.recado) { mostrarRecado(luta.recado, luta.recado === luta.chefe.cfg.dica ? 3 : 1.3); luta.recado = null; }
       if (luta.fim === 'derrota' && luta.fimT > 1.5 && tempoRecado <= 0) mostrarRecado('Toque para tentar de novo', 60);
-      if (luta.fim === 'vitoria' && luta.fimT > 2.2) comecarFinal();
+      if (luta.fim === 'vitoria' && luta.fimT > 2.2) { if (lutaAtual + 1 < LUTAS.length) comecarChefe(lutaAtual + 1); else comecarFinal(); }
     } else if (fase === 'corte') {
       // Tela escurecendo: o jogo segue um instante e então a cena final é montada
       if (luta.ativa) luta.atualizar(dt, null);
@@ -302,7 +313,7 @@ async function iniciar() {
       cheiaDimitri.style.width = (luta.raio * 100) + '%'; barraDimitri.classList.toggle('pronta', luta.raio >= 1);
     }
     if (tempoRecado > 0) { tempoRecado -= dt; if (tempoRecado <= 0) recado.classList.remove('aparece'); }
-    cenario.atualizar(camera.position, naLuta ? centroDaLuta : jogador.pos);
+    cenario.atualizar(camera.position, naLuta ? luta.centro : jogador.pos);
     fimDoQuadro();
   }
 
@@ -363,14 +374,15 @@ async function iniciar() {
     ligarControles();
     // Começa pelo diálogo de abertura (barras de cinema); a luta vem depois
     // Atalho de teste: abrir com ?chefe no endereço pula direto pra luta de chefe
-    if (new URLSearchParams(location.search).has('chefe')) { montarChefe(); return; }
+    const atalho = new URLSearchParams(location.search);
+    if (atalho.has('chefe')) { montarChefe(Math.max(0, Math.min(LUTAS.length - 1, (Number(atalho.get('chefe')) || 1) - 1))); return; }
     document.body.classList.add('em-cena');
     window.Som?.musica('calma');
     dialogo.abrir(falas.abertura, comecarLuta);
   }, { once: true });
 
   // Porta de teste (livro de erros nº 8: aba escondida não roda requestAnimationFrame)
-  window.__nv = { jogador, cam, entrada, passo, cenario, renderizador, cena, camera, ondas, efeitos, parceiro, dialogo, cinema, brilho, morcegos, luta, montarChefe, desenhar: () => brilho.desenhar(), get lento() { return lento; }, get fase() { return fase; } };
+  window.__nv = { jogador, cam, entrada, passo, cenario, renderizador, cena, camera, ondas, efeitos, parceiro, dialogo, cinema, brilho, morcegos, luta, montarChefe, castelo, desenhar: () => brilho.desenhar(), get lento() { return lento; }, get fase() { return fase; } };
 }
 
 iniciar().catch((erro) => {
