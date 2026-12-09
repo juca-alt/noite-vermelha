@@ -57,8 +57,17 @@
   #vida-chefe .trilho { margin-top:4px; width:min(300px, 40vw); height:14px; border-radius:8px; background:rgba(0,0,0,.55);
     border:2px solid rgba(255,255,255,.7); overflow:hidden; display:flex; justify-content:flex-end; }
   #vida-chefe-cheia { height:100%; width:100%; background:linear-gradient(#ffb020, #d0142c); transition:width .2s; }
-  /* Na luta de chefe desta etapa ainda não há especial nem Dimitri */
-  body.chefe #b-especial, body.chefe #b-dimitri { opacity:0; pointer-events:none; }
+  /* Barras do especial e do Dimitri: embaixo da vida, só na luta de chefe */
+  .barrinha { display:none; margin-top:6px; font-size:11px; letter-spacing:1px; }
+  body.chefe .barrinha { display:block; }
+  .barrinha .trilho { display:inline-block; vertical-align:middle; margin:0 8px 0 0 !important; width:min(150px, 22vw) !important; height:9px !important; border-width:1.5px !important; }
+  .barrinha .cheia { height:100%; width:0; }
+  #especial-cheia { background:#ffb020; } #dimitri-cheia { background:#ff3b3b; }
+  .barrinha.pronta { animation:pisca .5s infinite alternate; }
+  @keyframes pisca { from { opacity:1; } to { opacity:.55; } }
+  /* Na luta de chefe, ESPECIAL e DIMITRI acendem quando a barra enche */
+  body.chefe #b-especial:not(.recarga) { background:rgba(255,176,32,.38); box-shadow:0 0 22px #ffb020; }
+  body.chefe #b-dimitri:not(.recarga) { background:rgba(255,59,59,.38); box-shadow:0 0 22px #ff3b3b; }
   .botao.recarga { opacity:.35; }
   /* Recado no alto da tela ("Onda 1", etc.) */
   #recado { position:fixed; left:0; right:0; top:16%; z-index:4; text-align:center; pointer-events:none;
@@ -137,7 +146,10 @@
 <div class="botao" id="b-especial">ESPECIAL</div>
 <div class="botao" id="b-dimitri">DIMITRI</div>
 
-<div id="vida">VLAD<div class="trilho"><div id="vida-cheia"></div></div></div>
+<div id="vida">VLAD<div class="trilho"><div id="vida-cheia"></div></div>
+  <div class="barrinha" id="barra-especial"><div class="trilho"><div class="cheia" id="especial-cheia"></div></div>ESPECIAL</div>
+  <div class="barrinha" id="barra-dimitri"><div class="trilho"><div class="cheia" id="dimitri-cheia"></div></div>DIMITRI</div>
+</div>
 <div id="vida-chefe"><span id="vida-chefe-nome">LOBISOMEM</span><div class="trilho"><div id="vida-chefe-cheia"></div></div></div>
 <div id="recado"></div>
 <div id="canto-fps"></div>

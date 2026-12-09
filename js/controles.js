@@ -7,6 +7,7 @@ export const entrada = {
   puloApertou: false,    // apertou neste quadro
   ataqueApertou: false,
   especialApertou: false,
+  dimitriApertou: false,
   camDX: 0, camDY: 0,    // quanto o dedo arrastou a câmera neste quadro (px)
 };
 
@@ -23,6 +24,7 @@ export function fimDoQuadro() {
   entrada.puloApertou = false;
   entrada.ataqueApertou = false;
   entrada.especialApertou = false;
+  entrada.dimitriApertou = false;
   entrada.camDX = 0;
   entrada.camDY = 0;
 }
@@ -110,7 +112,7 @@ export function iniciarControles() {
   botao('b-pulo', () => { entrada.pulo = true; entrada.puloApertou = true; }, () => { entrada.pulo = false; });
   botao('b-ataque', () => { entrada.ataqueApertou = true; });
   botao('b-especial', () => { entrada.especialApertou = true; });
-  botao('b-dimitri', () => {}); // desligado no piloto
+  botao('b-dimitri', () => { entrada.dimitriApertou = true; }); // só vale na luta de chefe
 
   // Teclado (Mac): WASD ou setas + espaço + J/K
   addEventListener('keydown', (e) => {
@@ -121,6 +123,7 @@ export function iniciarControles() {
     if (e.code === 'Space') { entrada.pulo = true; entrada.puloApertou = true; }
     if (e.code === 'KeyJ') entrada.ataqueApertou = true;
     if (e.code === 'KeyK') entrada.especialApertou = true;
+    if (e.code === 'KeyL') entrada.dimitriApertou = true;
   });
   addEventListener('keyup', (e) => {
     teclas[e.code] = false;

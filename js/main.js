@@ -112,7 +112,11 @@ async function iniciar() {
   const luta = new LutaDeChefe(cena, camera, efeitos, {
     clarao: (f) => { clarao = Math.max(clarao, f); },
   });
-  await luta.preparar(['vlad', 'aleksei', 'lobisomem']);
+  await luta.preparar(['vlad', 'aleksei', 'lobisomem', 'dimitri']);
+  const botaoDimitri = document.getElementById('b-dimitri');
+  const barraEspecial = document.getElementById('barra-especial'), cheiaEspecial = document.getElementById('especial-cheia');
+  const barraDimitri = document.getElementById('barra-dimitri'), cheiaDimitri = document.getElementById('dimitri-cheia');
+  botaoDimitri.classList.add('recarga'); // fora da luta de chefe o Dimitri fica apagado
   const barraChefe = document.getElementById('vida-chefe-cheia'), nomeChefe = document.getElementById('vida-chefe-nome');
   const centroDaLuta = new THREE.Vector3(0, 0, 2);
   // Corte pro preto com morcegos, e a luta de chefe é montada no escuro
@@ -136,6 +140,7 @@ async function iniciar() {
   function sairDoChefe() {
     luta.encerrar();
     document.body.classList.remove('chefe');
+    botaoDimitri.classList.add('recarga');
     jogador.personagem.raiz.visible = true; parceiro.personagem.raiz.visible = true;
   }
   // Derrota: um toque (ou tecla) repete a luta de chefe
@@ -259,6 +264,7 @@ async function iniciar() {
     } else if (fase === 'chefe') {
       luta.atualizar(dt, entrada);
       efeitos.atualizar(dt);
+      if (luta.recado) { mostrarRecado(luta.recado, 1.3); luta.recado = null; }
       if (luta.fim === 'derrota' && luta.fimT > 1.5 && tempoRecado <= 0) mostrarRecado('Toque para tentar de novo', 60);
       if (luta.fim === 'vitoria' && luta.fimT > 2.2) comecarFinal();
     } else if (fase === 'corte') {
@@ -289,7 +295,12 @@ async function iniciar() {
     const naLuta = luta.ativa;
     barraVida.style.width = (naLuta ? luta.heroi.vida / luta.heroi.cfg.vida : jogador.vida / jogador.vidaMax) * 100 + '%';
     if (naLuta) barraChefe.style.width = (luta.chefe.vida / luta.chefe.cfg.vida * 100) + '%';
-    botaoEspecial.classList.toggle('recarga', jogador.recargaEspecial > 0);
+    botaoEspecial.classList.toggle('recarga', naLuta ? luta.especial < 1 : jogador.recargaEspecial > 0);
+    if (naLuta) { // barras e botões do especial e do Dimitri
+      botaoDimitri.classList.toggle('recarga', luta.raio < 1);
+      cheiaEspecial.style.width = (luta.especial * 100) + '%'; barraEspecial.classList.toggle('pronta', luta.especial >= 1);
+      cheiaDimitri.style.width = (luta.raio * 100) + '%'; barraDimitri.classList.toggle('pronta', luta.raio >= 1);
+    }
     if (tempoRecado > 0) { tempoRecado -= dt; if (tempoRecado <= 0) recado.classList.remove('aparece'); }
     cenario.atualizar(camera.position, naLuta ? centroDaLuta : jogador.pos);
     fimDoQuadro();

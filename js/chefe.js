@@ -11,20 +11,32 @@ const GRAVIDADE = 2500, FORCA_PULO = 930;
 const QUER_NADA = { dir: 0, pular: false, segurandoPulo: false, bater: false };
 const TINTA = new THREE.Color(0.8, 0.84, 0.97); // as figuras levam um leve azul da noite
 const ESTADOS_BLINDADOS = ['aviso', 'ataque', 'sumir'];
+const VIDA_DA_FURIA = 0.4;          // fração da vida do Vlad que liga a fúria do Aleksei (igual ao piloto)
+const GOLPES_PRO_ESPECIAL = 6;      // golpes acertados pra encher a barra do especial
 
 // ---------- Elenco (igual ao do 2D; cada pose é um PNG de assets/poses/<pasta>/) ----------
 export const ELENCO = {
   vlad: {
     nome: 'Vlad', pasta: 'vlad', altura: 250, olha: 1, vel: 330, vida: 6,
-    poses: { guarda: {}, andar1: {}, andar2: {}, garra: {}, apanhou: { k: 1.3 }, nocaute: { k: 1.25 }, planar: { k: 1.3 } },
+    poses: { guarda: {}, andar1: {}, andar2: {}, garra: {}, apanhou: { k: 1.3 }, nocaute: { k: 1.25 }, planar: { k: 1.3 }, garras_fogo: { k: 1.3 } },
     andar: ['andar1', 'andar2'], noAr: 'guarda', planar: 'planar',
     golpe: { pose: 'garra', dur: 0.32, alcance: 165, dano: 1, cor: [1, 0.24, 0.2] },
+    // Especial: rajada de garras de fogo. 3 arranhões seguidos que entram até no meio do ataque do chefe ("fura")
+    especial: { tipo: 'rajada', nome: 'GARRAS DE FOGO', pose: 'garras_fogo', dur: 0.8, alcance: 215, dano: 1, golpes: 3, fura: true, avanco: 430, cor: [1, 0.43, 0.12] },
   },
   aleksei: {
     nome: 'Aleksei', pasta: 'aleksei', altura: 250, olha: 1, vel: 330, vida: 6,
-    poses: { guarda: {}, andar1: {}, andar2: {}, soco: {}, apanhou: {}, nocaute: {} },
+    poses: { guarda: {}, andar1: {}, andar2: {}, soco: {}, apanhou: {}, nocaute: {}, furia: {} },
     andar: ['andar1', 'andar2'], noAr: 'andar1', planar: null,
     golpe: { pose: 'soco', dur: 0.3, alcance: 160, dano: 1, cor: [1, 0.94, 0.78] },
+    // Modo Fúria (como no piloto: liga quando a vida do Vlad fica baixa): mais rápido e soco em dobro
+    golpeFuria: { pose: 'soco', dur: 0.22, alcance: 170, dano: 2, cor: [1, 0.86, 0.24] }, velFuria: 1.3, poseFuria: 'furia',
+  },
+  dimitri: { // o gato ajudante: não é lutador, tem cabeça própria mais abaixo
+    nome: 'Dimitri', pasta: 'dimitri', altura: 100, base: 'parado', olha: 1, vel: 460,
+    poses: { parado: {}, correndo: {}, bote: {}, pulo: {}, poder: {} },
+    arranhao: { dano: 1, cadaQuanto: 7, cor: [1, 0.6, 0.16] },
+    raio: { dano: 3, dur: 1.15, enche: 15, cor: [1, 0.16, 0.16] }, // enche = segundos pra barra encher sozinha
   },
   // Chefes. Cada golpe tem "aviso" (segundos de "!" antes) e, se quiser, "poseAviso".
   // escolher(dist, ia) = que golpe ele decide dar (null = continua andando até o herói)
@@ -75,6 +87,7 @@ class Lutador {
     this.poseExtra = null; this.treme = 0;
     this.alfa = 1; this.semGravidade = false;
     this.golpeQueAcertou = null;
+    this.furia = false;        // Modo Fúria ligado (só quem tem golpeFuria)
     // Desenho: cartão + sombra redonda no chão. "fundo" afasta um pouco da câmera pra um não piscar no outro
     this.fundo = fundo;
     this.material = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, fog: false });
@@ -86,9 +99,9 @@ class Lutador {
 
   bater(golpe) {
     if (this.acao || this.caido) return;
-    golpe ??= this.cfg.golpe;
+    golpe ??= this.furia && this.cfg.golpeFuria ? this.cfg.golpeFuria : this.cfg.golpe;
     this.acao = { tipo: 'golpe', t: 0, dur: golpe.dur, bateu: false, golpe, dados: 0 };
-    som('ar');
+    som(golpe.tipo === 'rajada' ? 'fogo' : 'ar');
     if (golpe.salto) { this.vx = this.lado * golpe.salto[0]; this.vy = -golpe.salto[1]; this.noChao = false; }
     else this.vx = this.lado * (golpe.avanco ?? 260); // passinho pra frente no golpe
   }
@@ -110,7 +123,7 @@ class Lutador {
     if (!travado && quer.bater) this.bater();
 
     this.andando = !travado && !this.acao && quer.dir !== 0;
-    if (this.andando) { this.vx = quer.dir * this.cfg.vel; this.lado = quer.dir > 0 ? 1 : -1; }
+    if (this.andando) { this.vx = quer.dir * this.cfg.vel * (this.furia ? this.cfg.velFuria ?? 1 : 1); this.lado = quer.dir > 0 ? 1 : -1; }
     else if (!(this.acao?.golpe?.salto && !this.noChao)) this.vx *= Math.pow(0.0008, dt); // freia; no meio do bote não
 
     if (!travado && quer.pular && this.noChao) { this.vy = -FORCA_PULO; this.noChao = false; som('pulo'); }
@@ -133,6 +146,11 @@ class Lutador {
         const perto = d > -30 && d < g.alcance + (alvo.cfg.corpo ?? 105) - 105 && Math.abs(alvo.y - this.y) < 170;
         if (g.continuo) { // bote: vale durante o voo todo, até pegar
           if (a.t >= 0.12 && perto) { a.bateu = true; acertou = alvo; }
+        } else if (g.golpes) { // rajada: vários arranhões espalhados pelo golpe
+          if (a.t >= a.dur * (0.22 + 0.5 * a.dados / (g.golpes - 1))) {
+            if (++a.dados >= g.golpes) a.bateu = true;
+            if (perto) acertou = alvo;
+          }
         } else if (a.t >= a.dur * 0.4) { a.bateu = true; if (perto) acertou = alvo; }
       }
       if (acertou) this.golpeQueAcertou = a.golpe;
@@ -202,6 +220,9 @@ export class LutaDeChefe {
     this.querChefe = { dir: 0, pular: false, segurandoPulo: false, bater: false };
     this.querParceiro = { dir: 0, pular: false, segurandoPulo: false, bater: false };
     this.esperaParceiro = 0;
+    this.especial = 0; this.raio = 0;         // barras de 0 a 1: especial do Vlad e Raio Vermelho do Dimitri
+    this.recado = null;                       // nome do especial pra tela mostrar (o main lê e apaga)
+    this.gato = { x: 300, y: CHAO, lado: 1, estado: 'seguir', t: 0, pose: 'parado', espera: 2, x0: 0, y0: 0, relogio: 0, acertou: false };
     this.camX = MUNDO_L / 2;
     this._p = new THREE.Vector3(); this._olho = new THREE.Vector3();
     this.lutadores = [];
@@ -217,6 +238,31 @@ export class LutaDeChefe {
     this.aviso = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: new THREE.Color(1.5, 1.5, 1.5), depthTest: false, fog: false }));
     this.aviso.renderOrder = 6; this.aviso.visible = false;
     cena.add(this.aviso);
+
+    // Dimitri: um cartão e uma sombra só dele (ficam fora do grupo dos lutadores, que é refeito a cada luta)
+    this.gatoMat = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, fog: false, color: TINTA });
+    this.gatoCartao = new THREE.Mesh(CARTAO, this.gatoMat); this.gatoCartao.rotation.y = Math.PI;
+    this.gatoSombra = new THREE.Mesh(DISCO, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.36, depthWrite: false, fog: false }));
+    // Auras (brilho redondo feito no código): amarela da fúria, vermelha do gato e do ponto onde o raio bate
+    const telaAura = document.createElement('canvas'); telaAura.width = telaAura.height = 128;
+    const ca = telaAura.getContext('2d'), grad = ca.createRadialGradient(64, 64, 6, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+    ca.fillStyle = grad; ca.fillRect(0, 0, 128, 128);
+    const texAura = new THREE.CanvasTexture(telaAura);
+    const novaAura = (r, g, b) => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: texAura, color: new THREE.Color(r, g, b), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true }));
+      s.visible = false; return s;
+    };
+    this.auraFuria = novaAura(1.6, 1.25, 0.2); this.auraGato = novaAura(1.8, 0.15, 0.15); this.auraRaio = novaAura(2.2, 0.4, 0.3);
+    // O Raio Vermelho: duas faixas (vermelha grossa e miolo claro), cores acima de 1 pra ganhar halo
+    const faixa = (r, g, b, alfa) => new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+      color: new THREE.Color(r, g, b), transparent: true, opacity: alfa, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+    this.raioFora = faixa(2.4, 0.15, 0.15, 0.75); this.raioMiolo = faixa(3, 2.5, 2.3, 0.95);
+    this.raioFora.visible = this.raioMiolo.visible = false;
+    this.extras = new THREE.Group(); this.extras.visible = false;
+    this.extras.add(this.gatoSombra, this.gatoCartao, this.auraFuria, this.auraGato, this.auraRaio, this.raioFora, this.raioMiolo);
+    cena.add(this.extras);
+    this._a = new THREE.Vector3(); this._b = new THREE.Vector3();
   }
 
   async preparar(ids) { await Promise.all(ids.map(carregarPersonagem)); }
@@ -237,12 +283,14 @@ export class LutaDeChefe {
     Object.assign(this.ia, { estado: 'chegar', t: 0, golpe: null, seguidas: 0, vez: 0, pegou: false, trocou: false });
     this.fim = null; this.fimT = 0; this.tremor = 0; this.pausa = 0; this.lento = 0; this.tempo = 0;
     this.esperaParceiro = 1.5;
+    this.especial = 0; this.raio = 0; this.recado = null;
+    Object.assign(this.gato, { x: 300, y: CHAO, lado: 1, estado: 'seguir', t: 0, pose: 'parado', espera: 2, acertou: false });
     this.camX = (430 + 900) / 2;
-    this.grupo.visible = true; this.ativa = true;
+    this.grupo.visible = true; this.extras.visible = true; this.ativa = true;
     this.atualizar(0.016, null);
   }
 
-  encerrar() { this.grupo.visible = false; this.aviso.visible = false; this.ativa = false; }
+  encerrar() { this.grupo.visible = false; this.extras.visible = false; this.aviso.visible = false; this.ativa = false; }
 
   faiscas(x, y, cor, quantas) { this.efeitos.faiscas(this.ponto(x, y, this._p), cor, quantas, 4.5); }
 
@@ -252,9 +300,10 @@ export class LutaDeChefe {
     if (c.caido) return false;
     const blindado = ESTADOS_BLINDADOS.includes(ia.estado);
     if (blindado && !fura) { this.faiscas(x, y, [0.67, 0.7, 0.8], 6); som('bloqueio'); return false; }
-    if (blindado) { ia.estado = 'descanso'; ia.t = 0; ia.seguidas = 0; c.semGravidade = false; c.alfa = 1; }
+    const cancela = blindado && fura !== 'leve'; // 'leve' (arranhão do gato) tira vida sem atrapalhar o chefe
+    if (cancela) { ia.estado = 'descanso'; ia.t = 0; ia.seguidas = 0; c.semGravidade = false; c.alfa = 1; }
     c.vida -= dano;
-    c.levarGolpe(lado, forca);
+    if (blindado && !cancela) c.clarao = 0.14; else c.levarGolpe(lado, forca);
     this.faiscas(x, y, cor, faiscas);
     this.tremor = Math.max(this.tremor, 7); this.pausa = 0.05; som(dano >= 2 ? 'golpe_forte' : 'golpe');
     if (c.vida <= 0) { // caiu: câmera lenta, clarão e vitória
@@ -318,14 +367,18 @@ export class LutaDeChefe {
     const q = this.querParceiro, p = this.parceiro, c = this.chefe, h = this.heroi;
     q.dir = 0; q.bater = false;
     if (c.caido || this.fim) return q;
-    const outroLado = h.x < c.x ? 1 : -1, perigo = ESTADOS_BLINDADOS.includes(this.ia.estado);
+    // Modo Fúria: liga quando a vida do Vlad fica baixa (como no piloto)
+    const furia = !h.caido && h.vida <= h.cfg.vida * VIDA_DA_FURIA;
+    if (furia && !p.furia) { p.acao = { tipo: 'pose', pose: p.cfg.poseFuria, t: 0, dur: 0.55 }; som('furia'); this.recado = 'Aleksei: MODO FÚRIA!'; }
+    p.furia = furia;
+    const outroLado = h.x < c.x ? 1 : -1, perigo = ESTADOS_BLINDADOS.includes(this.ia.estado) && !furia; // em fúria ele não recua
     const alvoX = Math.max(90, Math.min(MUNDO_L - 90, c.x + outroLado * (perigo ? 340 : 150)));
     const falta = alvoX - p.x;
     this.esperaParceiro -= dt;
     if (Math.abs(falta) > 26) q.dir = falta > 0 ? 1 : -1;
     else if (!p.acao) {
       p.lado = c.x > p.x ? 1 : -1;
-      if (!perigo && this.esperaParceiro <= 0) { q.bater = true; this.esperaParceiro = 1.2; }
+      if (!perigo && this.esperaParceiro <= 0) { q.bater = true; this.esperaParceiro = furia ? 0.5 : 1.2; }
     }
     return q;
   }
@@ -337,6 +390,7 @@ export class LutaDeChefe {
     else if (this.lento > 0) { this.lento -= dt; dt *= 0.25; } // câmera lenta
     if (dt > 0) this.passo(dt, entrada);
     for (const l of this.lutadores) l.desenhar(this);
+    this.desenharExtras();
     this.desenharAvisoECamera(dt);
   }
 
@@ -347,11 +401,24 @@ export class LutaDeChefe {
     q.dir = entrada ? (entrada.x > 0.3 ? 1 : entrada.x < -0.3 ? -1 : 0) : 0;
     q.pular = !!entrada?.puloApertou; q.segurandoPulo = !!entrada?.pulo; q.bater = !!entrada?.ataqueApertou;
 
-    // Herói bate no chefe (golpe que entra conta pras "3 seguidas" do chefe)
+    // Especial do Vlad e Raio Vermelho: só com a barra cheia
+    if (!this.fim) {
+      this.raio = Math.min(1, this.raio + dt / ELENCO.dimitri.raio.enche);
+      if (entrada?.especialApertou && this.especial >= 1 && !h.acao && !h.caido) {
+        h.bater(h.cfg.especial); this.especial = 0; this.recado = h.cfg.especial.nome + '!';
+      }
+      if (entrada?.dimitriApertou && this.raio >= 1 && this.gato.estado === 'seguir') {
+        this.raio = 0; Object.assign(this.gato, { estado: 'raio', t: 0, acertou: false });
+        som('miau'); som('raio'); this.recado = 'RAIO VERMELHO!';
+      }
+    }
+    // Herói bate no chefe (golpe comum que entra enche o especial e conta pras "3 seguidas" do chefe)
     if (h.atualizar(dt, this.fim ? QUER_NADA : q, c) && !c.caido) {
       const g = h.golpeQueAcertou;
-      if (this.ferirChefe(g.dano, h.lado, 260, false, g.cor, c.x - h.lado * 40, c.y - c.cfg.altura * 0.6)) this.ia.seguidas++;
+      const entrou = this.ferirChefe(g.dano, h.lado, 260, !!g.fura, g.cor, c.x - h.lado * 40, c.y - c.cfg.altura * 0.6);
+      if (entrou && !g.fura) { this.ia.seguidas++; this.especial = Math.min(1, this.especial + 1 / GOLPES_PRO_ESPECIAL); }
     }
+    this.atualizarGato(dt);
     // Parceiro bate no chefe (não conta pras "3 seguidas")
     if (p.atualizar(dt, this.pensarParceiro(dt), c) && !c.caido) {
       const g = p.golpeQueAcertou;
@@ -370,6 +437,85 @@ export class LutaDeChefe {
       if (h.x !== quero) c.x = h.x - (dx >= 0 ? junto : -junto); // herói na parede: quem sai é o chefe
     }
     this.tremor *= Math.pow(0.001, dt);
+  }
+
+  // Dimitri: seguir (anda atrás do herói) → bote (pula na cabeça do chefe e arranha, sozinho) → volta · raio = Raio Vermelho
+  atualizarGato(dt) {
+    const g = this.gato, cfg = ELENCO.dimitri, h = this.heroi, c = this.chefe, ia = this.ia;
+    g.relogio += dt; g.t += dt;
+    const cabecaY = c.y - c.cfg.altura * 0.86;
+    if (g.estado === 'seguir') {
+      const alvoX = Math.max(60, Math.min(MUNDO_L - 60, h.x - h.lado * 125)), falta = alvoX - g.x;
+      if (Math.abs(falta) > 34) { g.lado = falta > 0 ? 1 : -1; g.x += g.lado * Math.min(Math.abs(falta), cfg.vel * dt); g.pose = 'correndo'; }
+      else { g.pose = 'parado'; g.lado = c.x > g.x ? 1 : -1; }
+      g.y = CHAO; g.espera += dt;
+      const chefeLivre = ia.estado === 'chegar' || ia.estado === 'descanso' || ia.estado === 'recuar';
+      if (!this.fim && g.espera >= cfg.arranhao.cadaQuanto && chefeLivre && c.noChao && Math.abs(c.x - g.x) < 620) {
+        g.estado = 'bote'; g.t = 0; g.x0 = g.x; g.espera = 0; g.lado = c.x > g.x ? 1 : -1;
+      }
+    } else if (g.estado === 'bote') { // voa até a cabeça do chefe
+      const p = Math.min(1, g.t / 0.45);
+      g.x = g.x0 + (c.x - g.x0) * p; g.y = CHAO + (cabecaY - CHAO) * p - Math.sin(p * Math.PI) * 70; g.pose = 'bote';
+      if (p >= 1) {
+        som('miau');
+        this.ferirChefe(cfg.arranhao.dano, g.lado, 120, 'leve', cfg.arranhao.cor, c.x, cabecaY + 30);
+        g.estado = 'volta'; g.t = 0; g.x0 = g.x; g.y0 = g.y; g.lado = -g.lado;
+      }
+    } else if (g.estado === 'volta') { // pula de volta pro chão, pro lado de onde veio
+      const p = Math.min(1, g.t / 0.5), alvoX = Math.max(60, Math.min(MUNDO_L - 60, g.x0 + g.lado * 230));
+      g.x = g.x0 + (alvoX - g.x0) * p; g.y = g.y0 + (CHAO - g.y0) * p - Math.sin(p * Math.PI) * 60; g.pose = 'pulo';
+      if (p >= 1) { g.estado = 'seguir'; g.y = CHAO; }
+    } else if (g.estado === 'raio') {
+      g.y = CHAO; g.pose = 'poder'; g.lado = c.x > g.x ? 1 : -1;
+      const r = cfg.raio, peitoY = c.y - c.cfg.altura * 0.55;
+      if (g.t >= 0.3 && g.t < r.dur - 0.15) { // raio aceso: muita faísca no chefe
+        this.faiscas(c.x, peitoY, r.cor, 3);
+        this.tremor = Math.max(this.tremor, 6);
+        if (!g.acertou) { g.acertou = true; this.ferirChefe(r.dano, g.lado, 380, true, r.cor, c.x, peitoY, 26); }
+      }
+      if (g.t >= r.dur) g.estado = 'seguir';
+    }
+  }
+
+  // Põe no lugar o gato, as auras e o raio
+  desenharExtras() {
+    const g = this.gato, cfg = ELENCO.dimitri, pose = cfg.poses[g.pose] ?? cfg.poses.parado, c = this.chefe, p = this.parceiro;
+    const zGato = g.estado === 'seguir' ? -0.2 : -0.3; // sempre na frente dos lutadores
+    if (this.gatoMat.map !== pose.tex) { this.gatoMat.map = pose.tex; this.gatoMat.needsUpdate = true; }
+    const sobe = g.pose === 'correndo' ? Math.abs(Math.sin(g.relogio * 20)) * 6 : 0;
+    this.ponto(g.x, g.y - sobe, this.gatoCartao.position); this.gatoCartao.position.z += zGato;
+    this.gatoCartao.scale.set(pose.l * U * g.lado * cfg.olha, pose.a * U, 1);
+    this.ponto(g.x, CHAO, this.gatoSombra.position); this.gatoSombra.position.y += 0.025; this.gatoSombra.position.z += zGato;
+    this.gatoSombra.scale.set(0.28, 1, 0.12);
+
+    // Aura vermelha do gato: fraca com a barra cheia, forte soltando o raio
+    const noRaio = g.estado === 'raio';
+    this.auraGato.visible = noRaio || this.raio >= 1;
+    if (this.auraGato.visible) {
+      this.ponto(g.x, g.y - 48, this.auraGato.position); this.auraGato.position.z += zGato + 0.03;
+      this.auraGato.scale.setScalar(noRaio ? 1.7 : 1.1);
+      this.auraGato.material.opacity = noRaio ? 0.8 : 0.35 + Math.sin(g.relogio * 6) * 0.12;
+    }
+    // Aura amarela da fúria do Aleksei
+    this.auraFuria.visible = p.furia && !p.caido;
+    if (this.auraFuria.visible) {
+      this.ponto(p.x, p.y - p.cfg.altura * 0.5, this.auraFuria.position); this.auraFuria.position.z += p.fundo + 0.03;
+      this.auraFuria.scale.setScalar(p.cfg.altura * U * 1.25);
+      this.auraFuria.material.opacity = 0.5 + Math.sin(p.relogio * 16) * 0.12;
+    }
+    // O raio: da boca do gato até o peito do chefe, tremendo
+    const r = cfg.raio, aceso = noRaio && g.t >= 0.3 && g.t < r.dur - 0.15;
+    this.raioFora.visible = this.raioMiolo.visible = this.auraRaio.visible = aceso;
+    if (aceso) {
+      const a = this.ponto(g.x + g.lado * 40, g.y - 62, this._a);
+      const b = this.ponto(c.x, c.y - c.cfg.altura * 0.55 + Math.sin(g.relogio * 60) * 6, this._b);
+      const comp = a.distanceTo(b), ang = Math.atan2(b.y - a.y, b.x - a.x), treme = Math.sin(g.relogio * 45) * 0.03;
+      for (const [faixa, grossura] of [[this.raioFora, 0.3], [this.raioMiolo, 0.08]]) {
+        faixa.position.lerpVectors(a, b, 0.5); faixa.position.z -= 0.35;
+        faixa.rotation.z = ang; faixa.scale.set(comp, grossura + treme, 1);
+      }
+      this.auraRaio.position.copy(b); this.auraRaio.position.z -= 0.36; this.auraRaio.scale.setScalar(1.6);
+    }
   }
 
   desenharAvisoECamera(dt) {
