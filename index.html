@@ -82,6 +82,17 @@
   #inicio p { margin:10px 0 0; font-size:17px; color:#b9c3dd; }
   #inicio .toque { margin-top:34px; font-size:21px; font-weight:700; color:#fff; animation:pisca 1.3s infinite; }
   #inicio .erro { color:#ff8a8a; max-width:80%; }
+  /* Escolha de herói: dois cartões, aparecem quando o jogo termina de carregar */
+  #escolha { display:none; gap:clamp(14px, 4vw, 44px); margin-top:18px; }
+  #inicio.pronto #escolha { display:flex; }
+  #inicio.pronto #inicio-msg { margin-top:16px; }
+  .heroi { width:clamp(120px, 24vw, 210px); padding:10px 8px 12px; border-radius:18px; border:3px solid rgba(255,255,255,.55);
+    background:rgba(0,0,0,.35); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .heroi img { display:block; height:clamp(110px, 34vh, 250px); margin:0 auto; pointer-events:none; }
+  .heroi b { display:block; margin-top:8px; font-size:clamp(16px, 2.6vw, 24px); letter-spacing:2px; color:#fff; }
+  .heroi span { display:block; margin-top:3px; font-size:clamp(10px, 1.5vw, 13px); color:#b9c3dd; }
+  #h-vlad { border-color:#d0142c; box-shadow:0 0 22px rgba(208,20,44,.55); }
+  #h-aleksei { border-color:#ffc21a; box-shadow:0 0 22px rgba(255,194,26,.45); }
   @keyframes pisca { 50% { opacity:.35; } }
 
   /* ---------- Cenas (diálogos e final): barras de cinema + caixa de fala ---------- */
@@ -147,7 +158,7 @@
 <div class="botao" id="b-especial">ESPECIAL</div>
 <div class="botao" id="b-dimitri">DIMITRI</div>
 
-<div id="vida">VLAD<div class="trilho"><div id="vida-cheia"></div></div>
+<div id="vida"><span id="vida-nome">VLAD</span><div class="trilho"><div id="vida-cheia"></div></div>
   <div class="barrinha" id="barra-especial"><div class="trilho"><div class="cheia" id="especial-cheia"></div></div>ESPECIAL</div>
   <div class="barrinha" id="barra-dimitri"><div class="trilho"><div class="cheia" id="dimitri-cheia"></div></div>DIMITRI</div>
 </div>
@@ -176,6 +187,10 @@
   <h1>NOITE VERMELHA</h1>
   <p>Piloto 3D · criado pelo Gael</p>
   <p class="toque" id="inicio-msg">Carregando…</p>
+  <div id="escolha">
+    <div class="heroi" id="h-vlad" data-heroi="vlad"><img src="assets/poses/vlad/vlad_guarda.png" alt=""><b>VLAD</b><span>Plana com a capa · Garras de Fogo</span></div>
+    <div class="heroi" id="h-aleksei" data-heroi="aleksei"><img src="assets/poses/aleksei/aleksei_guarda.png" alt=""><b>ALEKSEI</b><span>Soco forte · Modo Fúria</span></div>
+  </div>
 </div>
 
 <script src="js/som.js"></script>

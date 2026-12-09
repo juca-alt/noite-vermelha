@@ -6,7 +6,8 @@ import { moverCorpo, suave, difAngulo } from './fisica.js';
 const VEL_ANDAR = 2.8, VEL_CORRER = 6.6, VEL_PLANAR = 7.2;
 const GRAVIDADE = 26, FORCA_PULO = 9.4, QUEDA_PLANANDO = 1.7;
 const ALCANCE_GARRA = 2.0, ALCANCE_FOGO = 1.9, RECARGA_ESPECIAL = 4;
-const VERMELHO = [1, 0.16, 0.1], LARANJA = [1, 0.55, 0.15];
+const VERMELHO = [1, 0.16, 0.1], LARANJA = [1, 0.55, 0.15], BRANCO = [0.9, 0.9, 1], AMARELO = [1, 0.8, 0.15];
+const TEMPO_FURIA = 6, RECARGA_FURIA = 10;
 
 export class Jogador {
   constructor(personagem, colisores, inicio) {
@@ -38,6 +39,18 @@ export class Jogador {
     this.invencivel = 0;
     this.mundo = { inimigos: [], efeitos: null, tremer() {} }; // o main.js preenche
     this._mao = new THREE.Vector3();
+    // Jeito do herói. O padrão é o Vlad: plana com a capa e o especial são as garras de fogo.
+    this.plana = true; this.especial = 'fogo'; this.furia = 0;
+    this.corGolpe = VERMELHO; this.corForte = LARANJA;
+  }
+
+  // Troca o boneco e o jeito de lutar (escolha de herói). O Aleksei não plana e o especial dele é o Modo Fúria.
+  virar(personagem, id) {
+    const onde = this.pos.clone();
+    this.personagem = personagem; this.pos = personagem.raiz.position; this.pos.copy(onde);
+    const aleksei = id === 'aleksei';
+    this.plana = !aleksei; this.especial = aleksei ? 'furia' : 'fogo';
+    this.corGolpe = aleksei ? BRANCO : VERMELHO; this.corForte = aleksei ? AMARELO : LARANJA;
   }
 
   get caido() { return this.acao?.tipo === 'nocaute'; }
@@ -64,6 +77,11 @@ export class Jogador {
   }
 
   iniciarEspecial() {
+    if (this.especial === 'furia') { // Modo Fúria: uns segundos mais rápido e batendo em dobro
+      this.furia = TEMPO_FURIA; this.recargaEspecial = RECARGA_FURIA; this.invencivel = Math.max(this.invencivel, 0.6);
+      window.Som?.tocar('furia'); this.aoFuria?.();
+      return;
+    }
     this.acao = { tipo: 'especial', t: 0, dur: 0.6, atingidos: new Set() };
     window.Som?.tocar('fogo');
     this.recargaEspecial = RECARGA_ESPECIAL;
@@ -83,7 +101,7 @@ export class Jogador {
       i.levarGolpe(dano, d > 0.01 ? dx / d : fx, d > 0.01 ? dz / d : fz, forte);
       if (jaAtingidos) jaAtingidos.add(i);
       this._mao.set(i.pos.x, i.pos.y + 1.2, i.pos.z);
-      this.mundo.efeitos?.faiscas(this._mao, forte ? LARANJA : VERMELHO, forte ? 22 : 12, forte ? 6 : 4);
+      this.mundo.efeitos?.faiscas(this._mao, forte ? this.corForte : this.corGolpe, forte ? 22 : 12, forte ? 6 : 4);
       acertou = true;
     }
     if (acertou) { this.mundo.tremer(forte ? 0.11 : 0.05); window.Som?.tocar(forte ? 'golpe_forte' : 'golpe'); }
@@ -107,6 +125,11 @@ export class Jogador {
     this.invencivel = Math.max(0, this.invencivel - dt);
     this.recargaEspecial = Math.max(0, this.recargaEspecial - dt);
     this.janelaCombo = Math.max(0, this.janelaCombo - dt);
+    if (this.furia > 0) { // brilho amarelo enquanto dura a fúria
+      this.furia = Math.max(0, this.furia - dt);
+      if (this.mundo.efeitos && Math.random() < dt * 14) this.mundo.efeitos.rastro(this._mao.set(this.pos.x, this.pos.y + 1 + Math.random() * 0.7, this.pos.z), AMARELO, 1);
+      this.personagem.piscar?.(0xffb000, this.furia > 0 ? 0.06 + Math.sin(performance.now() * 0.012) * 0.03 : 0);
+    }
     const travado = this.acao?.tipo === 'apanhou' || this.acao?.tipo === 'nocaute';
 
     // ---------- Botões de luta ----------
@@ -131,6 +154,7 @@ export class Jogador {
       // Empurrou o joystick até a borda = corre
       let velocidade = mag > 0.85 ? VEL_CORRER : VEL_ANDAR * Math.max(mag, 0.55);
       if (this.planando) velocidade = VEL_PLANAR;
+      if (this.furia > 0) velocidade *= 1.15;
       if (this.acao) velocidade *= 0.2; // no meio do golpe quase não anda
       alvoX = mx * velocidade;
       alvoZ = mz * velocidade;
@@ -152,7 +176,7 @@ export class Jogador {
       if (a.tipo === 'golpe') {
         if (!a.bateu && a.t >= a.dur * 0.38) {
           a.bateu = true;
-          this.acertar(ALCANCE_GARRA, 1, a.n === 3, null);
+          this.acertar(ALCANCE_GARRA, this.furia > 0 ? 2 : 1, a.n === 3 || this.furia > 0, null);
         }
         if (a.t >= a.dur) {
           this.ultimoGolpe = a.n;
@@ -195,7 +219,7 @@ export class Jogador {
     }
 
     // ---------- Gravidade; segurando o pulo na descida = plana com a capa ----------
-    this.planando = !this.noChao && !this.acao && entrada.pulo && this.vel.y < 0;
+    this.planando = this.plana && !this.noChao && !this.acao && entrada.pulo && this.vel.y < 0;
     if (this.planando && this.vel.y <= -QUEDA_PLANANDO) {
       // A capa segura a queda: a velocidade vai pra um valor baixinho e fica lá
       this.vel.y = suave(this.vel.y, -QUEDA_PLANANDO, 10, dt);

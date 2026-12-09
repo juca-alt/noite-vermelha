@@ -30,6 +30,7 @@ export class Parceiro {
     this.preso = 0;
     this.longeDemais = 0;
     this.furia = false;
+    this.temFuria = true;                  // só o Aleksei tem Modo Fúria (o Vlad de parceiro não)
     this.aoMudarFuria = () => {};
     this.mundo = { inimigos: [], efeitos: null, tremer() {} };
 
@@ -39,6 +40,16 @@ export class Parceiro {
     this.luzFuria.position.set(0, 1.7, 0.25);
     personagem.raiz.add(this.luzFuria);
     this._p = new THREE.Vector3();
+  }
+
+  // Troca o boneco (escolha de herói): quando o jogador é o Aleksei, o parceiro é o Vlad
+  virar(personagem, temFuria) {
+    this.ligarFuria(false);
+    const onde = this.pos.clone();
+    this.personagem = personagem; this.pos = personagem.raiz.position; this.pos.copy(onde);
+    this.temFuria = temFuria;
+    this.corOlhos = personagem.olhos ? personagem.olhos.color.clone() : null;
+    personagem.raiz.add(this.luzFuria);
   }
 
   // Os capangas também batem nele: só cambaleia
@@ -90,7 +101,7 @@ export class Parceiro {
     this.descanso = Math.max(0, this.descanso - dt);
 
     // ---------- Modo Fúria automático ----------
-    this.ligarFuria(!L.caido && L.vida <= L.vidaMax * VIDA_DA_FURIA);
+    this.ligarFuria(this.temFuria && !L.caido && L.vida <= L.vidaMax * VIDA_DA_FURIA);
     if (this.furia && this.mundo.efeitos && Math.random() < dt * 14) {
       this.mundo.efeitos.rastro(this._p.set(this.pos.x, this.pos.y + 1.0 + Math.random() * 0.7, this.pos.z), AMARELO, 1);
     }

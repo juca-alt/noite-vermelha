@@ -30,6 +30,7 @@ export const ELENCO = {
     andar: ['andar1', 'andar2'], noAr: 'andar1', planar: null,
     golpe: { pose: 'soco', dur: 0.3, alcance: 160, dano: 1, cor: [1, 0.94, 0.78] },
     // Modo Fúria (como no piloto: liga quando a vida do Vlad fica baixa): mais rápido e soco em dobro
+    especial: { tipo: 'furia', nome: 'MODO FÚRIA', pose: 'furia', dur: 0.55, tempo: 6 }, // quando ele é o herói do jogador
     golpeFuria: { pose: 'soco', dur: 0.22, alcance: 170, dano: 2, cor: [1, 0.86, 0.24] }, velFuria: 1.3, poseFuria: 'furia',
   },
   dimitri: { // o gato ajudante: não é lutador, tem cabeça própria mais abaixo
@@ -304,6 +305,8 @@ export class LutaDeChefe {
     this.transforma = null; // segundos desde que o chefe caiu pra se transformar (null = não está)
     this.final = null;      // { t, soltou }: o último chefe está tonto, esperando o Raio Vermelho do Dimitri
     this.viraEm = null; this.ultimo = false;
+    this.idHeroi = 'vlad';  // quem o jogador escolheu; o outro luta sozinho como parceiro
+    this.furiaHeroi = 0;    // segundos de Modo Fúria que restam (quando o herói é o Aleksei)
     cena.add(this.extras);
     this.dicaDada = false;
     this._a = new THREE.Vector3(); this._b = new THREE.Vector3();
@@ -326,8 +329,9 @@ export class LutaDeChefe {
     this.grupo.clear();
     // O chefe fica no meio; o herói do jogador um pouco mais perto da câmera; o parceiro um pouco atrás
     this.chefe = new Lutador(idChefe, 900, -1, this.grupo, 0);
-    this.parceiro = new Lutador('aleksei', 1180, -1, this.grupo, 0.12);
-    this.heroi = new Lutador('vlad', 430, 1, this.grupo, -0.12);
+    this.parceiro = new Lutador(this.idHeroi === 'vlad' ? 'aleksei' : 'vlad', 1180, -1, this.grupo, 0.12);
+    this.heroi = new Lutador(this.idHeroi, 430, 1, this.grupo, -0.12);
+    this.furiaHeroi = 0;
     this.lutadores = [this.chefe, this.parceiro, this.heroi];
     Object.assign(this.ia, { estado: 'chegar', t: 0, golpe: null, seguidas: 0, vez: 0, pegou: false, trocou: false });
     this.fim = null; this.fimT = 0; this.tremor = 0; this.pausa = 0; this.lento = 0; this.tempo = 0;
@@ -487,7 +491,7 @@ export class LutaDeChefe {
     q.dir = 0; q.bater = false;
     if (c.caido || this.fim) return q;
     // Modo Fúria: liga quando a vida do Vlad fica baixa (como no piloto)
-    const furia = !h.caido && h.vida <= h.cfg.vida * VIDA_DA_FURIA;
+    const furia = !!p.cfg.golpeFuria && !h.caido && h.vida <= h.cfg.vida * VIDA_DA_FURIA;
     if (furia && !p.furia) { p.acao = { tipo: 'pose', pose: p.cfg.poseFuria, t: 0, dur: 0.55 }; som('furia'); this.recado = 'Aleksei: MODO FÚRIA!'; }
     p.furia = furia;
     const outroLado = h.x < c.x ? 1 : -1, perigo = ESTADOS_BLINDADOS.includes(this.ia.estado) && !furia; // em fúria ele não recua
@@ -521,6 +525,7 @@ export class LutaDeChefe {
     q.pular = !!entrada?.puloApertou; q.segurandoPulo = !!entrada?.pulo; q.bater = !!entrada?.ataqueApertou;
 
     if (this.transforma != null && (this.transforma += dt) >= 1.6) this.virarOutro();
+    this.furiaHeroi = Math.max(0, this.furiaHeroi - dt); h.furia = this.furiaHeroi > 0;
     // Final: assim que o Dimitri estiver no chão, ele solta o Raio Vermelho sozinho
     if (this.final && !this.final.soltou && !this.fim) {
       this.final.t += dt;
@@ -534,7 +539,12 @@ export class LutaDeChefe {
     if (!this.fim) {
       this.raio = Math.min(1, this.raio + dt / ELENCO.dimitri.raio.enche);
       if (entrada?.especialApertou && this.especial >= 1 && !h.acao && !h.caido) {
-        h.bater(h.cfg.especial); this.especial = 0; this.recado = h.cfg.especial.nome + '!';
+        const esp = h.cfg.especial;
+        if (esp.tipo === 'furia') { // Aleksei: faz a pose e fica uns segundos mais rápido e batendo em dobro
+          h.acao = { tipo: 'pose', pose: esp.pose, t: 0, dur: esp.dur }; this.furiaHeroi = esp.tempo + esp.dur;
+          h.invencivel = Math.max(h.invencivel, esp.dur + 0.3); som('furia');
+        } else h.bater(esp);
+        this.especial = 0; this.recado = esp.nome + '!';
       }
       if (entrada?.dimitriApertou && this.raio >= 1 && this.gato.estado === 'seguir' && !this.final) {
         this.raio = 0; Object.assign(this.gato, { estado: 'raio', t: 0, acertou: false });
@@ -545,7 +555,7 @@ export class LutaDeChefe {
     if (h.atualizar(dt, this.fim ? QUER_NADA : q, c) && !c.caido) {
       const g = h.golpeQueAcertou;
       const entrou = this.ferirChefe(g.dano, h.lado, 260, !!g.fura, g.cor, c.x - h.lado * 40, c.y - c.cfg.altura * 0.6);
-      if (entrou && !g.fura) { this.ia.seguidas++; this.especial = Math.min(1, this.especial + 1 / GOLPES_PRO_ESPECIAL); }
+      if (entrou && !g.fura) { this.ia.seguidas++; if (!h.furia) this.especial = Math.min(1, this.especial + 1 / GOLPES_PRO_ESPECIAL); } // em fúria não enche
     }
     this.atualizarGato(dt);
     // Parceiro bate no chefe (não conta pras "3 seguidas")
@@ -652,11 +662,12 @@ export class LutaDeChefe {
       this.auraGato.material.opacity = noRaio ? 0.8 : 0.35 + Math.sin(g.relogio * 6) * 0.12;
     }
     // Aura amarela da fúria do Aleksei
-    this.auraFuria.visible = p.furia && !p.caido;
+    const f = this.heroi.furia ? this.heroi : p.furia ? p : null; // quem está em fúria (herói ou parceiro)
+    this.auraFuria.visible = !!f && !f.caido;
     if (this.auraFuria.visible) {
-      this.ponto(p.x, p.y - p.cfg.altura * 0.5, this.auraFuria.position); this.auraFuria.position.z += p.fundo + 0.03;
-      this.auraFuria.scale.setScalar(p.cfg.altura * U * 1.25);
-      this.auraFuria.material.opacity = 0.5 + Math.sin(p.relogio * 16) * 0.12;
+      this.ponto(f.x, f.y - f.cfg.altura * 0.5, this.auraFuria.position); this.auraFuria.position.z += f.fundo + 0.03;
+      this.auraFuria.scale.setScalar(f.cfg.altura * U * 1.25);
+      this.auraFuria.material.opacity = 0.5 + Math.sin(f.relogio * 16) * 0.12;
     }
     // O raio: da boca do gato até o peito do chefe, tremendo
     const r = cfg.raio, grosso = g.final ? 1.8 : 1, aceso = noRaio && g.t >= 0.3 && g.t < (g.final ? 2.0 : r.dur) - 0.15;

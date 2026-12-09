@@ -86,7 +86,8 @@ async function iniciar() {
   let emenda = 1;
   const emendaPos = new THREE.Vector3(), emendaGiro = new THREE.Quaternion();
   const jogoPos = new THREE.Vector3(), jogoGiro = new THREE.Quaternion();
-  dialogo.aoFalar = (quem) => { focoCena = quem === 'vlad' ? -1 : 1; window.Som?.tocar('fala'); };
+  let idHeroi = 'vlad'; // quem o jogador escolheu na tela inicial
+  dialogo.aoFalar = (quem) => { focoCena = quem === idHeroi ? -1 : 1; window.Som?.tocar('fala'); };
 
   // O "palco" das cenas: meio do telhado, os dois frente a frente (na tela: Vlad à esquerda, Aleksei à direita)
   function porNoPalco() {
@@ -206,6 +207,16 @@ async function iniciar() {
     recado.textContent = texto; recado.classList.add('aparece'); tempoRecado = segundos;
   };
   parceiro.aoMudarFuria = (liga) => { if (liga) mostrarRecado('Aleksei: MODO FÚRIA!', 2.4); };
+  jogador.aoFuria = () => mostrarRecado('MODO FÚRIA!', 1.6);
+  // Escolha de herói: o jogador fica com o boneco escolhido e o outro vira o parceiro do computador
+  function escolherHeroi(id) {
+    idHeroi = id === 'aleksei' ? 'aleksei' : 'vlad';
+    if (idHeroi === 'aleksei') { jogador.virar(aleksei, 'aleksei'); parceiro.virar(vlad, false); }
+    luta.idHeroi = idHeroi;
+    document.getElementById('vida-nome').textContent = idHeroi.toUpperCase();
+    porNoPalco();
+    cinema.enquadrar(jogador.pos, parceiro.pos, null);
+  }
   ondas.aoMudar = (o) => {
     if (o === 'fim') {
       // Um respiro e entra o chefe
@@ -374,9 +385,13 @@ async function iniciar() {
   requestAnimationFrame(quadro);
 
   // ---------- Tela inicial ----------
-  msgInicio.textContent = 'Toque para começar';
-  document.getElementById('inicio').addEventListener('pointerdown', (e) => {
+  msgInicio.textContent = 'Escolha seu herói';
+  document.getElementById('inicio').classList.add('pronto');
+  let jaComecou = false;
+  for (const cartao of document.querySelectorAll('.heroi')) cartao.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    if (jaComecou) return; jaComecou = true;
+    escolherHeroi(cartao.dataset.heroi);
     document.getElementById('inicio').style.display = 'none';
     // Tela cheia quando o navegador deixa (no iPad, "Adicionar à Tela de Início" também abre em tela cheia)
     try {
@@ -393,7 +408,7 @@ async function iniciar() {
     document.body.classList.add('em-cena');
     window.Som?.musica('calma');
     dialogo.abrir(falas.abertura, comecarLuta);
-  }, { once: true });
+  });
 
   // Porta de teste (livro de erros nº 8: aba escondida não roda requestAnimationFrame)
   window.__nv = { jogador, cam, entrada, passo, cenario, renderizador, cena, camera, ondas, efeitos, parceiro, dialogo, cinema, brilho, morcegos, luta, montarChefe, castelo, desenhar: () => brilho.desenhar(), get lento() { return lento; }, get fase() { return fase; } };
