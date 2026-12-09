@@ -113,12 +113,13 @@ async function iniciar() {
   const luta = new LutaDeChefe(cena, camera, efeitos, {
     clarao: (f) => { clarao = Math.max(clarao, f); },
   });
-  await luta.preparar(['vlad', 'aleksei', 'lobisomem', 'dimitri', 'edward']);
+  await luta.preparar(['vlad', 'aleksei', 'lobisomem', 'dimitri', 'edward', 'forma_final']);
   const castelo = criarCastelo(cena);
   // As lutas de chefe, em ordem: Lobisomem no telhado → Conde Edward no salão do castelo
   const LUTAS = [
     { chefe: 'lobisomem', centro: new THREE.Vector3(0, 0, 2), castelo: false },
-    { chefe: 'edward', centro: castelo.centro, castelo: true },
+    { chefe: 'edward', centro: castelo.centro, castelo: true, viraEm: 'forma_final' }, // ao cair, vira a Forma Final na hora
+    { chefe: 'forma_final', centro: castelo.centro, castelo: true },                      // perdeu pra ela? repete só ela
   ];
   let lutaAtual = 0, manterBarras = false;
   const botaoDimitri = document.getElementById('b-dimitri');
@@ -141,7 +142,7 @@ async function iniciar() {
     // Os bonecos do piloto saem; entram as figuras
     jogador.personagem.raiz.visible = false; parceiro.personagem.raiz.visible = false;
     for (const c of ondas.capangas) { c.estado = 'fora'; c.personagem.raiz.visible = false; }
-    luta.comecar(L.chefe, L.centro, manterBarras); manterBarras = false;
+    luta.comecar(L.chefe, L.centro, manterBarras, { viraEm: L.viraEm, ultimo: n === LUTAS.length - 1 && !L.viraEm }); manterBarras = false;
     nomeChefe.textContent = luta.chefe.cfg.nome.toUpperCase();
     fase = 'chefe';
     document.body.classList.remove('escuro', 'em-cena'); document.body.classList.add('chefe');
@@ -275,6 +276,9 @@ async function iniciar() {
     } else if (fase === 'chefe') {
       luta.atualizar(dt, entrada);
       efeitos.atualizar(dt);
+      if (nomeChefe.textContent !== luta.chefe.cfg.nome.toUpperCase()) { // transformou: passa a valer a luta seguinte
+        nomeChefe.textContent = luta.chefe.cfg.nome.toUpperCase(); lutaAtual = Math.min(lutaAtual + 1, LUTAS.length - 1);
+      }
       if (luta.recado) { mostrarRecado(luta.recado, luta.recado === luta.chefe.cfg.dica ? 3 : 1.3); luta.recado = null; }
       if (luta.fim === 'derrota' && luta.fimT > 1.5 && tempoRecado <= 0) mostrarRecado('Toque para tentar de novo', 60);
       if (luta.fim === 'vitoria' && luta.fimT > 2.2) { if (lutaAtual + 1 < LUTAS.length) comecarChefe(lutaAtual + 1); else comecarFinal(); }

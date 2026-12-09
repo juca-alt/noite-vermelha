@@ -67,6 +67,21 @@ export const ELENCO = {
     revide() { return this.sumir; },
     dica: 'Bola vermelha? PULE!',
   },
+  forma_final: {
+    nome: 'Forma Final', artigo: 'a', pasta: 'forma_final', prefixo: 'ff', base: 'parado', altura: 340, olha: 1, vel: 170, vida: 20, corpo: 150,
+    poses: { parado: {}, voando: {}, mergulho: {}, grito: {}, derrotado: {} },
+    andar: ['parado'], noAr: 'voando', planar: null, poseCaido: 'derrotado', poseEntrada: 'grito', descanso: 1.2,
+    // Mergulho: sobe voando, marca um círculo vermelho no chão e cai em cima. Escapar = sair do círculo.
+    mergulho: { tipo: 'mergulho', pose: 'mergulho', dur: 0.35, alcance: 170, dano: 2, cor: [1, 0.47, 0.24], aviso: 1.0, poseAviso: 'voando', altura: 120 },
+    // Grito: onda vermelha pelo chão. Escapar = pular.
+    grito: { tipo: 'tiro', pose: 'grito', dur: 0.6, dano: 1, cor: [1, 0.24, 0.47], aviso: 0.75, poseAviso: 'grito', vel: 480, raio: 40 },
+    escolher(dist, ia) {
+      if (ia.t > 0.9 || (dist <= 220 && ia.t > 0.35)) return ia.vez++ % 2 === 0 ? this.mergulho : this.grito;
+      return null;
+    },
+    revide(dist, ia) { return ia.vez++ % 2 === 0 ? this.mergulho : this.grito; },
+    dica: 'Círculo no chão? Saia! Onda? PULE!',
+  },
 };
 
 // Carrega as poses de um personagem como texturas e calcula o tamanho de cada uma no mundo
@@ -283,6 +298,12 @@ export class LutaDeChefe {
     this.extras = new THREE.Group(); this.extras.visible = false;
     this.extras.add(this.gatoSombra, this.gatoCartao, this.auraFuria, this.auraGato, this.auraRaio, this.raioFora, this.raioMiolo);
     for (const t of this.tiros) this.extras.add(t.bola, t.miolo);
+    // Círculo vermelho no chão: onde a Forma Final vai cair
+    this.circulo = new THREE.Mesh(DISCO, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.12, 0.12), transparent: true, opacity: 0.5, depthWrite: false, fog: false }));
+    this.circulo.visible = false; this.extras.add(this.circulo);
+    this.transforma = null; // segundos desde que o chefe caiu pra se transformar (null = não está)
+    this.final = null;      // { t, soltou }: o último chefe está tonto, esperando o Raio Vermelho do Dimitri
+    this.viraEm = null; this.ultimo = false;
     cena.add(this.extras);
     this.dicaDada = false;
     this._a = new THREE.Vector3(); this._b = new THREE.Vector3();
@@ -296,8 +317,11 @@ export class LutaDeChefe {
   }
 
   // centro = onde fica a arena no mundo; manterBarras = especial e Dimitri continuam de uma luta pra outra
-  comecar(idChefe, centro, manterBarras = false) {
+  // opcoes: viraEm = id do chefe em que este se transforma ao cair; ultimo = é o último (o Dimitri dá o golpe final)
+  comecar(idChefe, centro, manterBarras = false, opcoes = {}) {
     if (centro) this.centro.copy(centro);
+    this.viraEm = opcoes.viraEm ?? null; this.ultimo = !!opcoes.ultimo;
+    this.transforma = null; this.final = null; this.gato.final = false;
     for (const l of this.lutadores) { l.material.dispose(); l.sombra.material.dispose(); }
     this.grupo.clear();
     // O chefe fica no meio; o herói do jogador um pouco mais perto da câmera; o parceiro um pouco atrás
@@ -324,7 +348,7 @@ export class LutaDeChefe {
   // Todo dano no chefe passa por aqui. fura = entra até no meio do aviso/ataque e cancela o golpe dele.
   ferirChefe(dano, lado, forca, fura, cor, x, y, faiscas = 14) {
     const c = this.chefe, ia = this.ia;
-    if (c.caido) return false;
+    if (c.caido || ia.estado === 'entrada' || ia.estado === 'tonto') return false; // caído, se transformando ou tonto: nada entra
     const blindado = ESTADOS_BLINDADOS.includes(ia.estado);
     if (blindado && !fura) { this.faiscas(x, y, [0.67, 0.7, 0.8], 6); som('bloqueio'); return false; }
     const cancela = blindado && fura !== 'leve'; // 'leve' (arranhão do gato) tira vida sem atrapalhar o chefe
@@ -333,13 +357,37 @@ export class LutaDeChefe {
     if (blindado && !cancela) c.clarao = 0.14; else c.levarGolpe(lado, forca);
     this.faiscas(x, y, cor, faiscas);
     this.tremor = Math.max(this.tremor, 7); this.pausa = 0.05; som(dano >= 2 ? 'golpe_forte' : 'golpe');
-    if (c.vida <= 0) { // caiu: câmera lenta, clarão e vitória
-      c.vida = 0; c.caido = true; c.semGravidade = false; c.alfa = 1; c.vx = lado * 420;
-      this.tremor = 18; this.lento = 0.7; this.fx.clarao(0.5); som('queda');
-      this.faiscas(c.x, c.y - c.cfg.altura * 0.5, [1, 0.9, 0.78], 30);
-      this.fim = 'vitoria'; this.fimT = 0; window.Som?.musica(null); som('vitoria');
+    if (c.vida <= 0) {
+      c.vida = 0; c.semGravidade = false; c.alfa = 1;
+      for (const t of this.tiros) t.vivo = false;
+      if (this.ultimo) { // último chefe: fica tonto e quem dá o golpe final é o Dimitri, com o Raio Vermelho
+        this.final = { t: 0, soltou: false }; ia.estado = 'tonto'; ia.t = 0; this.lento = 0.5; som('rugido');
+      } else this.derrubarChefe(lado);
     }
     return true;
+  }
+
+  // O chefe cai de vez: câmera lenta, clarão e (se não for transformação) vitória
+  derrubarChefe(lado) {
+    const c = this.chefe;
+    c.vida = 0; c.caido = true; c.semGravidade = false; c.alfa = 1; c.vx = lado * 420;
+    this.tremor = 18; this.lento = 0.7; this.fx.clarao(0.5); som('queda');
+    this.faiscas(c.x, c.y - c.cfg.altura * 0.5, [1, 0.9, 0.78], 30);
+    if (this.viraEm) { this.transforma = 0; this.recado = 'Ele está se transformando…'; }
+    else { this.fim = 'vitoria'; this.fimT = 0; window.Som?.musica(null); som('vitoria'); }
+  }
+
+  // O chefe caído vira outro (Conde Edward → Forma Final): clarão, vida do herói cheia de novo
+  virarOutro() {
+    const velho = this.chefe;
+    this.grupo.remove(velho.cartao, velho.sombra); velho.material.dispose(); velho.sombra.material.dispose();
+    this.chefe = new Lutador(this.viraEm, Math.max(240, Math.min(MUNDO_L - 240, velho.x)), velho.lado, this.grupo, 0);
+    this.lutadores[0] = this.chefe;
+    this.viraEm = null; this.ultimo = true; this.transforma = null;
+    Object.assign(this.ia, { estado: 'entrada', t: 0, golpe: null, seguidas: 0, vez: 0, pegou: false });
+    this.fx.clarao(1); this.tremor = 18; this.tempo = 0; this.dicaDada = false;
+    this.heroi.vida = this.heroi.cfg.vida;
+    this.recado = this.chefe.cfg.nome.toUpperCase() + '!'; som('transforma'); som('rugido');
   }
 
   ferirHeroi(dano, lado, cor) {
@@ -364,6 +412,13 @@ export class LutaDeChefe {
     const decidir = (golpe) => { if (golpe.tipo === 'sumir') { ia.estado = 'sumir'; ia.t = 0; ia.golpe = golpe; ia.seguidas = 0; ia.trocou = false; som('sumir'); } else avisar(golpe); };
     ia.t += dt;
 
+    if (ia.estado === 'tonto') { c.treme = 1; if (Math.floor(ia.t * 8) % 2) c.clarao = 0.08; return q; } // esperando o golpe final
+    if (ia.estado === 'entrada') { // acabou de se transformar: grita e a tela treme
+      c.poseExtra = cfg.poseEntrada; c.treme = 1; this.tremor = Math.max(this.tremor, 5);
+      if (ia.t >= 1.4) { ia.estado = 'chegar'; ia.t = 0; }
+      return q;
+    }
+
     // Apanhou 3 seguidas: fica bravo e já revida (não dá pra bater sem parar)
     if (ia.seguidas >= 3 && !ESTADOS_BLINDADOS.includes(ia.estado)) decidir(cfg.revide(dist, ia));
 
@@ -374,13 +429,29 @@ export class LutaDeChefe {
       const g = ia.golpe;
       if (g.poseAviso) c.poseExtra = g.poseAviso;
       c.treme = 1;
+      if (g.tipo === 'mergulho') { // sobe voando enquanto avisa
+        c.semGravidade = true; c.noChao = false; c.vy = 0;
+        c.y += (CHAO - g.altura - c.y) * (1 - Math.exp(-6 * dt));
+      }
       if (ia.t >= g.aviso) {
         c.lado = praLa; ia.estado = 'ataque'; ia.t = 0;
         if (g.tipo === 'tiro') { c.acao = { tipo: 'pose', pose: g.pose, t: 0, dur: g.dur }; this.soltarTiro(c.x + praLa * 70, praLa * g.vel, g); }
+        else if (g.tipo === 'mergulho') { ia.x0 = c.x; ia.y0 = c.y; }
         else c.bater(g);
       }
     } else if (ia.estado === 'ataque') {
-      if (!c.acao) { ia.estado = 'descanso'; ia.t = 0; }
+      const g = ia.golpe;
+      if (g.tipo === 'mergulho') { // cai em cima do círculo marcado
+        const p = Math.min(1, ia.t / g.dur);
+        c.x = ia.x0 + (ia.alvoX - ia.x0) * p; c.y = ia.y0 + (CHAO - ia.y0) * p * p;
+        c.poseExtra = g.pose; c.lado = ia.alvoX < ia.x0 ? -1 : 1;
+        if (p >= 1) {
+          c.semGravidade = false; c.y = CHAO; c.noChao = true;
+          this.tremor = 15; this.faiscas(c.x, CHAO - 20, g.cor, 22); som('queda');
+          if (Math.abs(h.x - c.x) < g.alcance && h.y > CHAO - 120) ia.pegou = true;
+          ia.estado = 'descanso'; ia.t = 0;
+        }
+      } else if (!c.acao) { ia.estado = 'descanso'; ia.t = 0; }
     } else if (ia.estado === 'sumir') { // some na capa e reaparece atrás do herói
       const g = ia.golpe, p = ia.t / g.dur;
       c.poseExtra = g.pose;
@@ -449,13 +520,23 @@ export class LutaDeChefe {
     q.dir = entrada ? (entrada.x > 0.3 ? 1 : entrada.x < -0.3 ? -1 : 0) : 0;
     q.pular = !!entrada?.puloApertou; q.segurandoPulo = !!entrada?.pulo; q.bater = !!entrada?.ataqueApertou;
 
+    if (this.transforma != null && (this.transforma += dt) >= 1.6) this.virarOutro();
+    // Final: assim que o Dimitri estiver no chão, ele solta o Raio Vermelho sozinho
+    if (this.final && !this.final.soltou && !this.fim) {
+      this.final.t += dt;
+      if (this.final.t >= 0.5 && this.gato.estado === 'seguir') {
+        this.final.soltou = true; this.raio = 0;
+        Object.assign(this.gato, { estado: 'raio', t: 0, acertou: false, final: true }); som('miau'); som('raio_final');
+        this.recado = 'RAIO VERMELHO!';
+      }
+    }
     // Especial do Vlad e Raio Vermelho: só com a barra cheia
     if (!this.fim) {
       this.raio = Math.min(1, this.raio + dt / ELENCO.dimitri.raio.enche);
       if (entrada?.especialApertou && this.especial >= 1 && !h.acao && !h.caido) {
         h.bater(h.cfg.especial); this.especial = 0; this.recado = h.cfg.especial.nome + '!';
       }
-      if (entrada?.dimitriApertou && this.raio >= 1 && this.gato.estado === 'seguir') {
+      if (entrada?.dimitriApertou && this.raio >= 1 && this.gato.estado === 'seguir' && !this.final) {
         this.raio = 0; Object.assign(this.gato, { estado: 'raio', t: 0, acertou: false });
         som('miau'); som('raio'); this.recado = 'RAIO VERMELHO!';
       }
@@ -476,10 +557,12 @@ export class LutaDeChefe {
     const acertouHeroi = c.atualizar(dt, this.pensarChefe(dt), h);
     if (!c.acao && !c.caido) c.lado = h.x < c.x ? -1 : 1; // fora do golpe, sempre de frente pro herói
     if (acertouHeroi) { const g = c.acao?.golpe ?? c.cfg.golpe; this.ferirHeroi(g.dano, c.lado, g.cor); }
+    if (this.transforma != null) this.chefe.treme = 1;
+    if (this.ia.pegou) { this.ia.pegou = false; this.ferirHeroi(this.ia.golpe.dano, h.x < this.chefe.x ? -1 : 1, this.ia.golpe.cor); }
 
     // Um não atravessa o outro (o pulo do herói não chega a passar por cima do chefe)
     const dx = h.x - c.x, junto = c.cfg.corpo ?? 105;
-    if (!c.caido && !h.caido && !c.semGravidade && Math.abs(dx) < junto && Math.abs(h.y - c.y) < c.cfg.altura * 0.6) {
+    if (!c.caido && !h.caido && c.alfa > 0.5 && !c.semGravidade && Math.abs(dx) < junto && Math.abs(h.y - c.y) < c.cfg.altura * 0.6) {
       const quero = c.x + (dx >= 0 ? junto : -junto);
       h.x = Math.max(70, Math.min(MUNDO_L - 70, quero));
       if (h.x !== quero) c.x = h.x - (dx >= 0 ? junto : -junto); // herói na parede: quem sai é o chefe
@@ -527,13 +610,16 @@ export class LutaDeChefe {
       if (p >= 1) { g.estado = 'seguir'; g.y = CHAO; }
     } else if (g.estado === 'raio') {
       g.y = CHAO; g.pose = 'poder'; g.lado = c.x > g.x ? 1 : -1;
-      const r = cfg.raio, peitoY = c.y - c.cfg.altura * 0.55;
-      if (g.t >= 0.3 && g.t < r.dur - 0.15) { // raio aceso: muita faísca no chefe
-        this.faiscas(c.x, peitoY, r.cor, 3);
-        this.tremor = Math.max(this.tremor, 6);
-        if (!g.acertou) { g.acertou = true; this.ferirChefe(r.dano, g.lado, 380, true, r.cor, c.x, peitoY, 26); }
+      const r = cfg.raio, peitoY = c.y - c.cfg.altura * 0.55, dur = g.final ? 2.0 : r.dur; // o raio do final é mais comprido
+      if (g.t >= 0.3 && g.t < dur - 0.15) { // raio aceso: muita faísca no chefe
+        this.faiscas(c.x, peitoY, r.cor, g.final ? 5 : 3);
+        this.tremor = Math.max(this.tremor, g.final ? 10 : 6);
+        if (!g.acertou && (!g.final || g.t >= 1.3)) { // no final, o raio queima um tempo antes de derrubar
+          g.acertou = true;
+          if (g.final) this.derrubarChefe(g.lado); else this.ferirChefe(r.dano, g.lado, 380, true, r.cor, c.x, peitoY, 26);
+        }
       }
-      if (g.t >= r.dur) g.estado = 'seguir';
+      if (g.t >= dur) { g.estado = 'seguir'; g.final = false; }
     }
   }
 
@@ -573,7 +659,7 @@ export class LutaDeChefe {
       this.auraFuria.material.opacity = 0.5 + Math.sin(p.relogio * 16) * 0.12;
     }
     // O raio: da boca do gato até o peito do chefe, tremendo
-    const r = cfg.raio, aceso = noRaio && g.t >= 0.3 && g.t < r.dur - 0.15;
+    const r = cfg.raio, grosso = g.final ? 1.8 : 1, aceso = noRaio && g.t >= 0.3 && g.t < (g.final ? 2.0 : r.dur) - 0.15;
     this.raioFora.visible = this.raioMiolo.visible = this.auraRaio.visible = aceso;
     if (aceso) {
       const a = this.ponto(g.x + g.lado * 40, g.y - 62, this._a);
@@ -581,9 +667,18 @@ export class LutaDeChefe {
       const comp = a.distanceTo(b), ang = Math.atan2(b.y - a.y, b.x - a.x), treme = Math.sin(g.relogio * 45) * 0.03;
       for (const [faixa, grossura] of [[this.raioFora, 0.3], [this.raioMiolo, 0.08]]) {
         faixa.position.lerpVectors(a, b, 0.5); faixa.position.z -= 0.35;
-        faixa.rotation.z = ang; faixa.scale.set(comp, grossura + treme, 1);
+        faixa.rotation.z = ang; faixa.scale.set(comp, (grossura + treme) * grosso, 1);
       }
-      this.auraRaio.position.copy(b); this.auraRaio.position.z -= 0.36; this.auraRaio.scale.setScalar(1.6);
+      this.auraRaio.position.copy(b); this.auraRaio.position.z -= 0.36; this.auraRaio.scale.setScalar(1.6 * grosso);
+    }
+    // Círculo do mergulho, pulsando no chão
+    const ia = this.ia, noMergulho = ia.golpe?.tipo === 'mergulho' && (ia.estado === 'aviso' || ia.estado === 'ataque') && !this.fim;
+    this.circulo.visible = noMergulho;
+    if (noMergulho) {
+      const raio = ia.golpe.alcance * U;
+      this.ponto(ia.alvoX, CHAO, this.circulo.position); this.circulo.position.y += 0.03;
+      this.circulo.scale.set(raio, 1, raio * 0.42);
+      this.circulo.material.opacity = 0.42 + Math.sin(this.tempo * 18) * 0.18;
     }
   }
 
